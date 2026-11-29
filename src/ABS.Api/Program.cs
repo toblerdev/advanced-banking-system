@@ -1,13 +1,18 @@
-using ABS.Api.Models;
-using ABS.Api.Services;
+using ABS.Domain.Entities;
+using ABS.Application.Services;
 using Microsoft.AspNetCore.Http.HttpResults;
 using ABS.Api.DTOS;
+using ABS.Application.Interfaces;
+using ABS.Infrastructure.Repositories;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Http;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
+builder.Services.AddSingleton<IAccountRepository, InMemoryAccountRepository>();
 builder.Services.AddSingleton<AccountsService>();
 builder.Services.AddHealthChecks();
 
@@ -21,17 +26,39 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-app.MapHealthChecks("/health");
+app.MapGet("/health",
+    async (HealthCheckService healthCheckService, HttpContext httpContext) =>
+    {
+        var report = await healthCheckService.CheckHealthAsync();
+
+        var statusCode = report.Status == HealthStatus.Unhealthy
+            ? StatusCodes.Status503ServiceUnavailable
+            : StatusCodes.Status200OK;
+
+        httpContext.Response.Headers.CacheControl = "no-store, no-cache";
+
+        return Results.Text(
+            report.Status.ToString(),
+            contentType: "text/plain",
+            statusCode: statusCode
+        );
+    }
+)
+.WithName("GetHealth")
+.WithTags("Health")
+.WithSummary("Retrieve the current system health status")
+.Produces<string>(StatusCodes.Status200OK, "text/plain")
+.Produces<string>(StatusCodes.Status503ServiceUnavailable, "text/plain");
 
 app.MapGet("/api/accounts", (AccountsService accountsService) =>
-    { 
+    {
         var accounts = accountsService.GetAllAccounts();
         return TypedResults.Ok(accounts);
     }
 )
 .WithName("GetAllAccounts")
 .WithTags("Accounts")
-.WithSummary("Retrieve all bank accounts");;
+.WithSummary("Retrieve all bank accounts");
 
 
 app.MapGet("/api/accounts/{id:int}",
@@ -55,7 +82,7 @@ app.MapGet("/api/accounts/{id:int}",
 .WithSummary("Retrieve a bank account by its ID");
 
 
-app.MapGet("/api/accounts/total-balance", 
+app.MapGet("/api/accounts/total-balance",
     Results<Ok<AccountTotalBalanceDTO>, BadRequest<string>>
     (string accountType, AccountsService accountsService) =>
     {

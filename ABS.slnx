@@ -1,6 +1,9 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/ABS.Api/ABS.Api.csproj" />
+    <Project Path="src/ABS.Application/ABS.Application.csproj" />
+    <Project Path="src/ABS.Domain/ABS.Domain.csproj" />
+    <Project Path="src/ABS.Infrastructure/ABS.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ABS.UnitTests/ABS.UnitTests.csproj" />

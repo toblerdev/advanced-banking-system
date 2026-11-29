@@ -1,4 +1,4 @@
-namespace ABS.Api.Models;
+namespace ABS.Domain.Entities;
 
 public class BankAccount
 {

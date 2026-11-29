@@ -1,18 +1,23 @@
-using ABS.Api.Services;
-using Microsoft.VisualBasic;
+using ABS.Application.Services;
+using ABS.Infrastructure.Repositories;
 
 namespace ABS.UnitTests;
 
-public class AccountsServiceTests
-{
+public class AccountsServiceTests{
+
+    private readonly AccountsService _accountsService;
+
+    public AccountsServiceTests()
+    {
+        var repository = new InMemoryAccountRepository();
+        _accountsService = new AccountsService(repository);
+    }
+
     [Fact]
     public void GetAllAccounts_ReturnsSeededAccounts()
     {
-        // Arrange
-        var accountsService = new AccountsService();
-
         // Act
-        var accounts = accountsService.GetAllAccounts();
+        var accounts = _accountsService.GetAllAccounts();
 
         // Assert
         Assert.NotNull(accounts);
@@ -29,11 +34,9 @@ public class AccountsServiceTests
         int expectedBalance
     )
     { 
-        // Arrange
-        var accountsService = new AccountsService();
 
         // Act
-        var account = accountsService.GetAccountById(accountId);
+        var account = _accountsService.GetAccountById(accountId);
 
         // Assert
         Assert.NotNull(account);
@@ -49,11 +52,9 @@ public class AccountsServiceTests
     [InlineData(-1)]
     public void GetAccountById_NonexistentId_ReturnsNull(int accountId)
     {
-        // Arrange
-        var accountsService = new AccountsService();
 
         // Act
-        var account = accountsService.GetAccountById(accountId);
+        var account = _accountsService.GetAccountById(accountId);
 
         // Assert
         Assert.Null(account);
@@ -67,11 +68,9 @@ public class AccountsServiceTests
         string accountType,
         int expectedBalance)
     {
-        // Arrange
-        var accountsService = new AccountsService();
 
         // Act
-        var totalBalance = accountsService.GetTotalBalanceByAccountType(accountType);
+        var totalBalance = _accountsService.GetTotalBalanceByAccountType(accountType);
 
         // Assert
         Assert.Equal((decimal)expectedBalance, totalBalance);
@@ -85,20 +84,12 @@ public class AccountsServiceTests
     public void GetTotalBalanceByAccountType_InvalidInput_ThrowsArgumentException(
         string? accountType)
     {
-        // Arrange
-        var accountsService = new AccountsService();
 
         // Act & Assert
 
         Assert.Throws<ArgumentException>
         ( 
-            () => accountsService.GetTotalBalanceByAccountType(accountType!)
+            () => _accountsService.GetTotalBalanceByAccountType(accountType!)
         );
     }
-
-
-
-
-
-
 }

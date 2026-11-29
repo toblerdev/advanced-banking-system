@@ -1,4 +1,4 @@
-﻿using ABS.Api.Models;
+﻿using ABS.Domain.Entities;
 
 namespace ABS.UnitTests;
 
