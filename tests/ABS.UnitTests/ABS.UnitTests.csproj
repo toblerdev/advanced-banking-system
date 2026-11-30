@@ -20,6 +20,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ABS.Api\ABS.Api.csproj" />
+    <ProjectReference Include="..\..\src\ABS.Domain\ABS.Domain.csproj" />
+    <ProjectReference Include="..\..\src\ABS.Application\ABS.Application.csproj" />
+    <ProjectReference Include="..\..\src\ABS.Infrastructure\ABS.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

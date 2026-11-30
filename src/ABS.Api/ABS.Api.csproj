@@ -10,4 +10,10 @@
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\ABS.Domain\ABS.Domain.csproj" />
+    <ProjectReference Include="..\ABS.Application\ABS.Application.csproj" />
+    <ProjectReference Include="..\ABS.Infrastructure\ABS.Infrastructure.csproj" />
+  </ItemGroup>
+
 </Project>

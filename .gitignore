@@ -480,3 +480,9 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# ABS security exclusions
+*.pem
+*.key
+.env.*
+!.env.example
