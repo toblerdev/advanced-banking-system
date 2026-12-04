@@ -111,3 +111,5 @@ app.MapGet("/api/accounts/total-balance",
 .WithSummary("Retrieve total balance by account type");
 
 app.Run();
+
+public partial class Program { }
