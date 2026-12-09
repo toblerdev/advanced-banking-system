@@ -15,6 +15,7 @@ The platform is being developed with an emphasis on maintainability, automated t
 - C#
 - .NET 10
 - ASP.NET Core
+- PostgreSQL 18
 - OpenAPI
 - xUnit
 - GitHub Actions
@@ -31,6 +32,17 @@ ABS follows a modular, layered architecture with clearly defined responsibilitie
 | ABS.Infrastructure | Data access and infrastructure implementations |
 | ABS.UnitTests | Automated unit testing |
 | ABS.IntegrationTests | API integration testing |
+
+## Development Environment
+
+ABS uses PostgreSQL 18 for local database development.
+
+The database environment includes a dedicated PostgreSQL
+instance, restricted application credentials, and UTC
+server configuration.
+
+For installation, configuration, and security verification,
+see the [PostgreSQL Development Setup Guide](docs/development/postgresql-setup.md).
 
 ## Build and Test
 
