@@ -4,7 +4,9 @@
 
 ## 1. Overview
 
-ABS uses PostgreSQL as its relational database platform.
+PostgreSQL is the selected relational database platform for ABS.
+The local database environment is established under ABS-22.
+Application persistence integration will begin under ABS-23.
 
 The local development environment is designed to provide:
 
@@ -66,10 +68,10 @@ Do not start the service until the server port and authentication configuration 
 Back up the original configuration files before modifying them.
 
 ```bash
-cp -p "$PG18_DATA/postgresql.conf" \
+cp -pn "$PG18_DATA/postgresql.conf" \
   "$PG18_DATA/postgresql.conf.original"
 
-cp -p "$PG18_DATA/pg_hba.conf" \
+cp -pn "$PG18_DATA/pg_hba.conf" \
   "$PG18_DATA/pg_hba.conf.original"
 ```
 
@@ -103,20 +105,63 @@ nano "$PG18_DATA/pg_hba.conf"
 For the dedicated local ABS cluster, replace the default active authentication rules with:
 
 ```text
-local   all          all                         peer
-host    all          all       127.0.0.1/32      scram-sha-256
-host    all          all       ::1/128           scram-sha-256
+# ABS local development authentication
 
+# Local database administration
+local   all          ADMIN_USERNAME             peer
+
+# ABS application connections
+host    abs_dev      abs_app    127.0.0.1/32      scram-sha-256
+host    abs_dev      abs_app    ::1/128           scram-sha-256
+
+# Reject all other database connections
+local   all          all                         reject
+host    all          all        0.0.0.0/0        reject
+host    all          all        ::/0             reject
+
+# Reject physical replication connections
 local   replication  all                         reject
-host    replication  all       127.0.0.1/32      reject
-host    replication  all       ::1/128           reject
+host    replication  all        0.0.0.0/0        reject
+host    replication  all        ::/0             reject
 ```
 
-Local administrative connections use peer authentication. TCP connections require SCRAM-SHA-256 password authentication.
+Replace ADMIN_USERNAME with the authorized local operating system username corresponding to the PostgreSQL administrator role.
 
-Physical replication connections are not required for the local development environment.
+The authentication configuration implements a default-deny policy:
+
+- Administrative connections are permitted through the local Unix socket using peer authentication.
+- Application connections are permitted exclusively to abs_dev using the abs_app role.
+- IPv4 and IPv6 loopback application connections require SCRAM-SHA-256 password authentication.
+- Application connections to other databases are rejected.
+- Application connections through Unix sockets are rejected.
+- Administrative TCP connections are rejected.
+- Physical replication connections are rejected.
+
+PostgreSQL evaluates authentication rules sequentially and applies the first matching rule. Rule ordering must therefore be preserved.
 
 Trust authentication must not be enabled.
+
+SCRAM-SHA-256 protects password authentication but does not itself provide encryption of database traffic. Production deployments require additional transport security controls.
+
+For an already running PostgreSQL instance, validate the authentication rules using pg_hba_file_rules before reloading the configuration.
+
+```sql
+SELECT COUNT(*) AS configuration_errors
+FROM pg_hba_file_rules
+WHERE error IS NOT NULL;
+```
+
+The expected result is zero configuration errors.
+
+Reload the configuration:
+
+```sql
+SELECT pg_reload_conf();
+```
+
+Keep the existing administrative session open until new administrative and application connections have been successfully verified.
+
+A successful reload signal does not independently establish that the revised rules are being enforced. Verify enforcement through new connection attempts.
 
 ## 6. Start and Verify PostgreSQL
 
@@ -287,6 +332,14 @@ The following scenarios were verified during ABS-22 implementation.
 | Correct application password | Accepted |
 | Incorrect application password | Rejected |
 | Application database connection | Allowed |
+| Administrator Unix socket connection | Allowed |
+| Administrator TCP connection | Denied |
+| Application IPv4 connection to abs_dev | Allowed |
+| Application IPv6 connection to abs_dev | Allowed |
+| Application IPv4 connection to postgres | Denied |
+| Application IPv4 connection to template1 | Denied |
+| Application IPv6 connection to postgres | Denied |
+| Application Unix socket connection | Denied |
 | Schema usage | Allowed |
 | Table creation | Denied |
 | Schema creation | Denied |
