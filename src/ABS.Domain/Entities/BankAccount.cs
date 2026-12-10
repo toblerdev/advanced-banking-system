@@ -1,43 +1,261 @@
+using ABS.Domain.Constants;
+
 namespace ABS.Domain.Entities;
 
-public class BankAccount
+public sealed class BankAccount
 {
-    public int AccountId { get; private set; }
-    public string AccountType { get; private set; } = string.Empty;
+    // Identity and product association
+
+    public long AccountId { get; private set; }
+    public string AccountNumber { get; private set; }
+
+    public AccountProduct Product { get; private set; }
+
+    public long AccountProductId => Product.AccountProductId;
+    public long AccountTypeId => Product.AccountTypeId;
+
+    public string AccountType => AccountTypeId switch
+    {
+        AccountTypeConstants.CheckingId => "Checking",
+        AccountTypeConstants.SavingsId => "Savings",
+        _ => throw new InvalidOperationException(
+            "Unsupported account type.")
+    };
+
+    public string CurrencyCode => Product.CurrencyCode;
+
+    // Account status and balance
+
+    public AccountStatus Status { get; private set; }
+
+    public long AccountStatusId => Status.AccountStatusId;
+
     public decimal Balance { get; private set; }
 
-    public BankAccount(
-        int accountId,
-        string accountType,
-        decimal openingBalance = 0.00m)
-    {
-        if (accountId <=0)
-        {
-            throw new ArgumentException("Account ID must be greater than zero.");
-        }
-        if (string.IsNullOrWhiteSpace(accountType))
-        {
-            throw new ArgumentException("Account type must be provided.");
-        }
-        if (openingBalance < 0)
-        {
-            throw new ArgumentException("Opening balance cannot be negative.");
-        }
+    // Lifecycle and auditing
 
+    public DateTimeOffset StatusEffectiveFrom { get; private set; }
+    public DateTimeOffset ProductEffectiveFrom { get; private set; }
+    public DateTimeOffset CreatedAt { get; private set; }
+    public DateTimeOffset UpdatedAt { get; private set; }
+
+    private BankAccount(
+        long accountId,
+        string accountNumber,
+        AccountProduct product,
+        AccountStatus status,
+        decimal balance,
+        DateTimeOffset statusEffectiveFrom,
+        DateTimeOffset productEffectiveFrom,
+        DateTimeOffset createdAt,
+        DateTimeOffset updatedAt)
+    {
         AccountId = accountId;
-        AccountType = accountType;
-        Balance = openingBalance;
+        AccountNumber = accountNumber;
+        Product = product;
+        Status = status;
+        Balance = balance;
+
+        StatusEffectiveFrom = statusEffectiveFrom;
+        ProductEffectiveFrom = productEffectiveFrom;
+        CreatedAt = createdAt;
+        UpdatedAt = updatedAt;
     }
 
-    public void Deposit(decimal amount)
+    public static BankAccount Create(
+        string accountNumber,
+        AccountProduct product,
+        DateTimeOffset timestamp)
     {
-        if (amount <= 0)
-        {
-            throw new ArgumentException("Deposit amount must be greater than zero.");
-        }
-    
-        Balance += amount;
+        string validatedAccountNumber =
+            ValidateAccountNumber(accountNumber);
 
+        ValidateProduct(product);
+
+        DateTimeOffset utcTimestamp =
+            timestamp.ToUniversalTime();
+
+        if (!product.IsAssignable)
+        {
+            throw new ArgumentException(
+                "The account product is not assignable.",
+                nameof(product));
+        }
+
+        if (product.EffectiveFrom > utcTimestamp)
+        {
+            throw new ArgumentException(
+                "The account product is not yet effective.",
+                nameof(product));
+        }
+
+        return new BankAccount(
+            BankAccountConstants.UnassignedAccountId,
+            validatedAccountNumber,
+            product,
+            AccountStatus.Pending,
+            0.00m,
+            utcTimestamp,
+            utcTimestamp,
+            utcTimestamp,
+            utcTimestamp);
     }
 
+    public static BankAccount Reconstitute(
+        long accountId,
+        string accountNumber,
+        AccountProduct product,
+        AccountStatus status,
+        decimal balance,
+        DateTimeOffset statusEffectiveFrom,
+        DateTimeOffset productEffectiveFrom,
+        DateTimeOffset createdAt,
+        DateTimeOffset updatedAt)
+    {
+        if (accountId <=
+            BankAccountConstants.UnassignedAccountId)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(accountId),
+                "An existing account must have a positive ID.");
+        }
+
+        string validatedAccountNumber =
+            ValidateAccountNumber(accountNumber);
+
+        ValidateProduct(product);
+
+        ArgumentNullException.ThrowIfNull(status);
+
+        if (balance < 0.00m)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(balance),
+                "Account balance cannot be negative.");
+        }
+
+        DateTimeOffset utcCreatedAt =
+            createdAt.ToUniversalTime();
+
+        DateTimeOffset utcUpdatedAt =
+            updatedAt.ToUniversalTime();
+
+        DateTimeOffset utcStatusEffectiveFrom =
+            statusEffectiveFrom.ToUniversalTime();
+
+        DateTimeOffset utcProductEffectiveFrom =
+            productEffectiveFrom.ToUniversalTime();
+
+        if (utcUpdatedAt < utcCreatedAt)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(updatedAt),
+                "UpdatedAt cannot precede CreatedAt.");
+        }
+
+        if (utcStatusEffectiveFrom < utcCreatedAt ||
+            utcStatusEffectiveFrom > utcUpdatedAt)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(statusEffectiveFrom),
+                "Status effective date must fall within the account lifecycle.");
+        }
+
+        if (utcProductEffectiveFrom < utcCreatedAt ||
+            utcProductEffectiveFrom > utcUpdatedAt)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(productEffectiveFrom),
+                "Product effective date must fall within the account lifecycle.");
+        }
+
+        return new BankAccount(
+            accountId,
+            validatedAccountNumber,
+            product,
+            status,
+            balance,
+            utcStatusEffectiveFrom,
+            utcProductEffectiveFrom,
+            utcCreatedAt,
+            utcUpdatedAt);
+    }
+
+    public void Deposit(
+        decimal amount,
+        DateTimeOffset timestamp)
+    {
+        if (amount <= 0.00m)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(amount),
+                "Deposit amount must be greater than zero.");
+        }
+
+        if (AccountStatusId != AccountStatusConstants.OpenId)
+        {
+            throw new InvalidOperationException(
+                "Deposits are permitted only for open accounts.");
+        }
+
+        DateTimeOffset utcTimestamp =
+            timestamp.ToUniversalTime();
+
+        if (utcTimestamp < UpdatedAt)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(timestamp),
+                "Deposit timestamp cannot precede UpdatedAt.");
+        }
+
+        decimal newBalance = Balance + amount;
+
+        Balance = newBalance;
+        UpdatedAt = utcTimestamp;
+    }
+
+    private static string ValidateAccountNumber(
+        string accountNumber)
+    {
+        if (string.IsNullOrEmpty(accountNumber))
+        {
+            throw new ArgumentException(
+                "Account number must be provided.",
+                nameof(accountNumber));
+        }
+
+        if (accountNumber.Length >
+            BankAccountConstants.AccountNumberMaxLength)
+        {
+            throw new ArgumentException(
+                "Account number exceeds the maximum length.",
+                nameof(accountNumber));
+        }
+
+        foreach (char character in accountNumber)
+        {
+            if (!char.IsAsciiDigit(character))
+            {
+                throw new ArgumentException(
+                    "Account number must contain only ASCII digits.",
+                    nameof(accountNumber));
+            }
+        }
+
+        return accountNumber;
+    }
+
+    private static void ValidateProduct(
+        AccountProduct product)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+
+        if (product.AccountProductId <=
+            AccountProductConstants.UnassignedAccountProductId)
+        {
+            throw new ArgumentException(
+                "The account product must have an assigned ID.",
+                nameof(product));
+        }
+    }
 }

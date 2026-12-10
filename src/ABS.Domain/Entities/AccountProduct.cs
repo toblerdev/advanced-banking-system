@@ -194,6 +194,86 @@ public sealed class AccountProduct
             utcTimestamp);
     }
 
+    public static AccountProduct Reconstitute(
+        long accountProductId,
+        long accountTypeId,
+        string productCode,
+        string description,
+        string currencyCode,
+        DateTimeOffset effectiveFrom,
+        DateTimeOffset createdAt,
+        DateTimeOffset updatedAt,
+        int? maxJointOwners,
+        int? maxCoBorrowers,
+        bool? dormancyEnabled,
+        int? dormancyThresholdDays,
+        bool? allowDormantDeposits,
+        bool? requireDormancyReactivation,
+        decimal minimumOpeningDeposit,
+        decimal minimumBalance,
+        bool allowOverdraft,
+        bool allowIndividualCustomers,
+        bool allowOrganizationCustomers,
+        bool isAssignable)
+    {
+        if (accountProductId <=
+            AccountProductConstants.UnassignedAccountProductId)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(accountProductId),
+                "An existing account product must have a positive ID.");
+        }
+
+        DateTimeOffset utcEffectiveFrom =
+            effectiveFrom.ToUniversalTime();
+
+        DateTimeOffset utcCreatedAt =
+            createdAt.ToUniversalTime();
+
+        DateTimeOffset utcUpdatedAt =
+            updatedAt.ToUniversalTime();
+
+        if (utcUpdatedAt < utcCreatedAt)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(updatedAt),
+                "UpdatedAt cannot precede CreatedAt.");
+        }
+
+        if (utcEffectiveFrom < utcCreatedAt)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(effectiveFrom),
+                "EffectiveFrom cannot precede CreatedAt.");
+        }
+
+        AccountProduct product = Create(
+            accountTypeId,
+            productCode,
+            description,
+            currencyCode,
+            utcCreatedAt,
+            maxJointOwners,
+            maxCoBorrowers,
+            dormancyEnabled,
+            dormancyThresholdDays,
+            allowDormantDeposits,
+            requireDormancyReactivation,
+            minimumOpeningDeposit,
+            minimumBalance,
+            allowOverdraft,
+            allowIndividualCustomers,
+            allowOrganizationCustomers,
+            isAssignable);
+
+        product.AccountProductId = accountProductId;
+        product.EffectiveFrom = utcEffectiveFrom;
+        product.CreatedAt = utcCreatedAt;
+        product.UpdatedAt = utcUpdatedAt;
+
+        return product;
+    }
+
     private static string ValidateProductCode(string productCode)
     {
         string validatedCode = StringValidator.ValidateRequired(
