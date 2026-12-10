@@ -1,4 +1,3 @@
-using ABS.Domain.Entities;
 using ABS.Application.Services;
 using Microsoft.AspNetCore.Http.HttpResults;
 using ABS.Api.DTOS;
@@ -50,37 +49,46 @@ app.MapGet("/health",
 .Produces<string>(StatusCodes.Status200OK, "text/plain")
 .Produces<string>(StatusCodes.Status503ServiceUnavailable, "text/plain");
 
-app.MapGet("/api/accounts", (AccountsService accountsService) =>
-    {
-        var accounts = accountsService.GetAllAccounts();
-        return TypedResults.Ok(accounts);
-    }
-)
+app.MapGet("/api/accounts", (AccountsService service) =>
+{
+    var accounts = service.GetAllAccounts();
+
+    var response = accounts
+        .Select(account => new AccountResponseDTO(
+            account.AccountId,
+            account.AccountType,
+            account.Balance))
+        .ToList();
+
+    return TypedResults.Ok(response);
+})
 .WithName("GetAllAccounts")
 .WithTags("Accounts")
 .WithSummary("Retrieve all bank accounts");
 
-
-app.MapGet("/api/accounts/{id:int}",
-    Results<Ok<BankAccount>, NotFound<string>>
-    (int id, AccountsService accountsService) =>
+app.MapGet(
+    "/api/accounts/{id:long}",
+    Results<Ok<AccountResponseDTO>, NotFound<string>>
+    (long id, AccountsService service) =>
     {
-        var account = accountsService.GetAccountById(id);
+        var account = service.GetAccountById(id);
 
         if (account is null)
         {
             return TypedResults.NotFound(
-                $"Account with ID {id} not found."
-                );
+                $"Account with ID {id} not found.");
         }
 
-    return TypedResults.Ok(account);
-    }
-)
+        var response = new AccountResponseDTO(
+            account.AccountId,
+            account.AccountType,
+            account.Balance);
+
+        return TypedResults.Ok(response);
+    })
 .WithName("GetAccountById")
 .WithTags("Accounts")
 .WithSummary("Retrieve a bank account by its ID");
-
 
 app.MapGet("/api/accounts/total-balance",
     Results<Ok<AccountTotalBalanceDTO>, BadRequest<string>>

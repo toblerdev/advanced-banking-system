@@ -1,22 +1,26 @@
 using System.Net;
-using Microsoft.AspNetCore.Mvc.Testing;
 using System.Text.Json;
-using System.Text.Json.Nodes;
-using System.Runtime.InteropServices;
-using Microsoft.AspNetCore.Authorization;
+using ABS.Application.Interfaces;
+using ABS.Domain.Constants;
+using ABS.Domain.Entities;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace ABS.IntegrationTests;
 
-public class AccountEndpointTests : IClassFixture<WebApplicationFactory<Program>>
+public class AccountEndpointTests
+    : IClassFixture<WebApplicationFactory<Program>>
 {
+    private readonly WebApplicationFactory<Program> _factory;
     private readonly HttpClient _client;
 
     public AccountEndpointTests(
         WebApplicationFactory<Program> factory)
     {
+        _factory = factory;
+
         _client = factory.CreateClient(
             new WebApplicationFactoryClientOptions
             {
@@ -28,138 +32,424 @@ public class AccountEndpointTests : IClassFixture<WebApplicationFactory<Program>
     [Fact]
     public async Task GetAllAccounts_ReturnsOk()
     {
-        // Act
-        var response = await _client.GetAsync("/api/accounts");
+        using var response =
+            await _client.GetAsync("/api/accounts");
 
-        // Assert
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            response.StatusCode);
     }
 
     [Fact]
-    public async Task GetAllAccounts_ReturnsJsoncontentType()
+    public async Task GetAllAccounts_ReturnsJsonContentType()
     {
-        // Act
-        var response = await _client.GetAsync("/api/accounts");
+        using var response =
+            await _client.GetAsync("/api/accounts");
 
-        // Assert
         Assert.Equal(
             "application/json",
             response.Content.Headers.ContentType?.MediaType);
     }
 
     [Fact]
-    public async Task GetAllAccounts_ReturnsExpetedJson()
+    public async Task GetAllAccounts_ReturnsExpectedJson()
     {
-        // Act
-        var response = await _client.GetAsync("/api/accounts");
-        var body = await response.Content.ReadAsStringAsync();
+        using var response =
+            await _client.GetAsync("/api/accounts");
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            response.StatusCode);
+
+        var body =
+            await response.Content.ReadAsStringAsync();
 
         using var document = JsonDocument.Parse(body);
 
         var accounts = document.RootElement;
 
-        // Assert
         Assert.Equal(JsonValueKind.Array, accounts.ValueKind);
         Assert.Equal(2, accounts.GetArrayLength());
 
         var checkingAccount = accounts.EnumerateArray()
             .Single(account =>
-                account.GetProperty("accountId").GetInt32() == 1001);
-        Assert.Equal("Checking",
-            checkingAccount.GetProperty("accountType").GetString());
+                account.GetProperty("accountId")
+                    .GetInt64() == 1001L);
 
-        Assert.Equal(2500.00m,
-            checkingAccount.GetProperty("balance").GetDecimal());
+        AssertAccountResponse(
+            checkingAccount,
+            1001L,
+            "Checking",
+            2500.00m);
 
-        var savingsAccount = accounts.EnumerateArray();
+        var savingsAccount = accounts.EnumerateArray()
+            .Single(account =>
+                account.GetProperty("accountId")
+                    .GetInt64() == 1002L);
 
+        AssertAccountResponse(
+            savingsAccount,
+            1002L,
+            "Savings",
+            5000.00m);
     }
 
-    [Theory]
-    [InlineData(1001)]
-    [InlineData(1002)]
-    public async Task GetAccountById_ValidId_ReturnsOk(int accountId)
+    [Fact]
+    public async Task GetAllAccounts_ExposesOnlyApprovedProperties()
     {
-        // Act
-        var response = await _client.GetAsync($"/api/accounts/{accountId}");
+        using var response =
+            await _client.GetAsync("/api/accounts");
 
-        // Assert
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
+        Assert.Equal(
+            HttpStatusCode.OK,
+            response.StatusCode);
 
-    [Theory]
-    [InlineData(1001, "Checking", 2500)]
-    [InlineData(1002, "Savings", 5000)]
-    public async Task GetAccountById_ReturnsExpectedJson(
-        int accountId,
-        string expectedAccountType,
-        decimal expectedBalance)
-    {
-        // Act
-        var response = await _client.GetAsync($"/api/accounts/{accountId}");
-
-        var body = await response.Content.ReadAsStringAsync();
+        var body =
+            await response.Content.ReadAsStringAsync();
 
         using var document = JsonDocument.Parse(body);
 
-        var account = document.RootElement;
+        Assert.Equal(
+            JsonValueKind.Array,
+            document.RootElement.ValueKind);
 
-        // Assert
-        Assert.Equal(JsonValueKind.Object, account.ValueKind);
-        Assert.Equal(accountId, account.GetProperty("accountId").GetInt32());
-        Assert.Equal(expectedAccountType, account.GetProperty("accountType").GetString());
-        Assert.Equal(expectedBalance, account.GetProperty("balance").GetDecimal());
+        Assert.Equal(
+            2,
+            document.RootElement.GetArrayLength());
+
+        foreach (var account in
+            document.RootElement.EnumerateArray())
+        {
+            AssertApprovedProperties(account);
+        }
     }
 
     [Theory]
-    [InlineData(9999)]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public async Task GetAccountById_NonexistentId_ReturnsNotFound(int accountId)
+    [InlineData(1001L)]
+    [InlineData(1002L)]
+    public async Task GetAccountById_ValidId_ReturnsOk(
+        long accountId)
     {
-        // Act
-        var response = await _client.GetAsync($"/api/accounts/{accountId}");
+        using var response =
+            await _client.GetAsync(
+                $"/api/accounts/{accountId}");
 
-        // Assert
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(1001L, "Checking", 2500)]
+    [InlineData(1002L, "Savings", 5000)]
+    public async Task GetAccountById_ReturnsExpectedJson(
+        long accountId,
+        string expectedAccountType,
+        int expectedBalance)
+    {
+        using var response =
+            await _client.GetAsync(
+                $"/api/accounts/{accountId}");
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            response.StatusCode);
+
+        var body =
+            await response.Content.ReadAsStringAsync();
+
+        using var document = JsonDocument.Parse(body);
+
+        AssertAccountResponse(
+            document.RootElement,
+            accountId,
+            expectedAccountType,
+            (decimal)expectedBalance);
+    }
+
+    [Theory]
+    [InlineData(1001L)]
+    [InlineData(1002L)]
+    public async Task GetAccountById_ExposesOnlyApprovedProperties(
+        long accountId)
+    {
+        using var response =
+            await _client.GetAsync(
+                $"/api/accounts/{accountId}");
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            response.StatusCode);
+
+        var body =
+            await response.Content.ReadAsStringAsync();
+
+        using var document = JsonDocument.Parse(body);
+
+        AssertApprovedProperties(document.RootElement);
+    }
+
+    [Theory]
+    [InlineData(9999L)]
+    [InlineData(0L)]
+    [InlineData(-1L)]
+    [InlineData(2147483648L)]
+    [InlineData(3000000000L)]
+    [InlineData(long.MaxValue)]
+    [InlineData(long.MinValue)]
+    public async Task GetAccountById_NonexistentId_ReturnsNotFound(
+        long accountId)
+    {
+        using var response =
+            await _client.GetAsync(
+                $"/api/accounts/{accountId}");
+
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            response.StatusCode);
+
+        var body =
+            await response.Content.ReadAsStringAsync();
+
+        using var document = JsonDocument.Parse(body);
+
+        Assert.Equal(
+            $"Account with ID {accountId} not found.",
+            document.RootElement.GetString());
+    }
+
+    [Theory]
+    [InlineData("9223372036854775808")]
+    [InlineData("-9223372036854775809")]
+    [InlineData("abc")]
+    [InlineData("1001.5")]
+    public async Task GetAccountById_InvalidRouteId_ReturnsNotFound(
+        string accountId)
+    {
+        using var response =
+            await _client.GetAsync(
+                $"/api/accounts/{accountId}");
+
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(2147483648L)]
+    [InlineData(3000000000L)]
+    [InlineData(long.MaxValue)]
+    public async Task GetAccountById_Existing64BitId_ReturnsExpectedJson(
+        long accountId)
+    {
+        var account = Create64BitAccount(accountId);
+
+        using var factory =
+            _factory.WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureTestServices(services =>
+                {
+                    services.RemoveAll<IAccountRepository>();
+
+                    services.AddSingleton<IAccountRepository>(
+                        new TestAccountRepository(account));
+                });
+            });
+
+        using var client = factory.CreateClient(
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false
+            });
+
+        using var response =
+            await client.GetAsync(
+                $"/api/accounts/{accountId}");
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            response.StatusCode);
+
+        var body =
+            await response.Content.ReadAsStringAsync();
+
+        using var document = JsonDocument.Parse(body);
+
+        AssertAccountResponse(
+            document.RootElement,
+            accountId,
+            "Checking",
+            2500.00m);
+
+        AssertApprovedProperties(document.RootElement);
     }
 
     [Theory]
     [InlineData("Checking", 2500)]
     [InlineData("Savings", 5000)]
+    [InlineData("Mortgage", 0)]
     public async Task GetTotalBalance_ValidAccountType_ReturnsExpectedBalance(
-        string accountType, decimal expectedBalance)
+        string accountType,
+        int expectedBalance)
     {
-        // Act
-        var response = await _client.GetAsync($"/api/accounts/total-balance?accountType={accountType}");
+        using var response =
+            await _client.GetAsync(
+                $"/api/accounts/total-balance?accountType={accountType}");
 
-        var body = await response.Content.ReadAsStringAsync();
+        Assert.Equal(
+            HttpStatusCode.OK,
+            response.StatusCode);
+
+        var body =
+            await response.Content.ReadAsStringAsync();
 
         using var document = JsonDocument.Parse(body);
 
         var result = document.RootElement;
 
-        // Assert
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(accountType, result.GetProperty("accountType").GetString());
-        Assert.Equal(expectedBalance, result.GetProperty("totalBalance").GetDecimal());
+        Assert.Equal(
+            accountType,
+            result.GetProperty("accountType").GetString());
+
+        Assert.Equal(
+            (decimal)expectedBalance,
+            result.GetProperty("totalBalance").GetDecimal());
     }
 
     [Theory]
     [InlineData("")]
     [InlineData(" ")]
-    public async Task GetTotalBalance_INvalidAccountType_ReturnsBadReques(string accountType)
+    public async Task GetTotalBalance_InvalidAccountType_ReturnsBadRequest(
+        string accountType)
     {
-        // Arrange
-        var encodedAccountType = Uri.EscapeDataString(accountType);
+        var encodedAccountType =
+            Uri.EscapeDataString(accountType);
 
-        // Act
-        var response = await _client.GetAsync(
-            $"/api/accounts/total-balance?accountType={encodedAccountType}");
+        using var response =
+            await _client.GetAsync(
+                $"/api/accounts/total-balance?accountType={encodedAccountType}");
 
-        // Assert
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            response.StatusCode);
     }
 
+    private static void AssertAccountResponse(
+        JsonElement account,
+        long expectedAccountId,
+        string expectedAccountType,
+        decimal expectedBalance)
+    {
+        Assert.Equal(
+            JsonValueKind.Object,
+            account.ValueKind);
 
+        Assert.Equal(
+            expectedAccountId,
+            account.GetProperty("accountId").GetInt64());
+
+        Assert.Equal(
+            expectedAccountType,
+            account.GetProperty("accountType").GetString());
+
+        Assert.Equal(
+            expectedBalance,
+            account.GetProperty("balance").GetDecimal());
+    }
+
+    private static void AssertApprovedProperties(
+        JsonElement account)
+    {
+        Assert.Equal(
+            JsonValueKind.Object,
+            account.ValueKind);
+
+        string[] expectedProperties =
+        {
+            "accountId",
+            "accountType",
+            "balance"
+        };
+
+        var actualProperties = account.EnumerateObject()
+            .Select(property => property.Name)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(
+            expectedProperties,
+            actualProperties);
+    }
+
+    private static BankAccount Create64BitAccount(
+        long accountId)
+    {
+        var timestamp = new DateTimeOffset(
+            2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        var product = AccountProduct.Reconstitute(
+            accountProductId: 101L,
+            accountTypeId: AccountTypeConstants.CheckingId,
+            productCode: "BASIC_CHECKING",
+            description: "Basic Checking",
+            currencyCode: "USD",
+            effectiveFrom: timestamp,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+            maxJointOwners: null,
+            maxCoBorrowers: null,
+            dormancyEnabled: null,
+            dormancyThresholdDays: null,
+            allowDormantDeposits: null,
+            requireDormancyReactivation: null,
+            minimumOpeningDeposit: 0.00m,
+            minimumBalance: 0.00m,
+            allowOverdraft: false,
+            allowIndividualCustomers: true,
+            allowOrganizationCustomers: false,
+            isAssignable: true);
+
+        return BankAccount.Reconstitute(
+            accountId: accountId,
+            accountNumber: "0000010003",
+            product: product,
+            status: AccountStatus.Open,
+            balance: 2500.00m,
+            statusEffectiveFrom: timestamp,
+            productEffectiveFrom: timestamp,
+            createdAt: timestamp,
+            updatedAt: timestamp);
+    }
+
+    private sealed class TestAccountRepository
+        : IAccountRepository
+    {
+        private readonly BankAccount _account;
+
+        public TestAccountRepository(BankAccount account)
+        {
+            _account = account;
+        }
+
+        public IReadOnlyList<BankAccount> GetAllAccounts()
+        {
+            return new[] { _account };
+        }
+
+        public BankAccount? GetAccountById(long accountId)
+        {
+            return _account.AccountId == accountId
+                ? _account
+                : null;
+        }
+
+        public decimal GetTotalBalanceByAccountType(
+            string accountType)
+        {
+            return _account.AccountType == accountType
+                ? _account.Balance
+                : 0.00m;
+        }
+    }
 }

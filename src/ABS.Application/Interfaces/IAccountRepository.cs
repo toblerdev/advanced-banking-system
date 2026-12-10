@@ -6,8 +6,7 @@ public interface IAccountRepository
 {
     IReadOnlyList<BankAccount> GetAllAccounts();
 
-    BankAccount? GetAccountById(int accountId);
+    BankAccount? GetAccountById(long accountId);
 
     decimal GetTotalBalanceByAccountType(string accountType);
-
 }

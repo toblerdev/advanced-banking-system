@@ -12,7 +12,7 @@ public class AccountsService(IAccountRepository accountRepository)
         return _accountRepository.GetAllAccounts();
     }
 
-    public BankAccount? GetAccountById(int accountId)
+    public BankAccount? GetAccountById(long accountId)
     {
         return _accountRepository.GetAccountById(accountId);
     }
