@@ -52,6 +52,56 @@ public static class StringValidator
         return normalizedValue;
     }
 
+    internal static string ValidateCanonicalRequired(
+        string? value,
+        int maxLength,
+        string parameterName)
+    {
+        ValidateMaximumLength(maxLength);
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new ArgumentException(
+                "Value is required.",
+                parameterName);
+        }
+
+        if (!string.Equals(
+                value,
+                value.Trim(),
+                StringComparison.Ordinal))
+        {
+            throw new ArgumentException(
+                "Persisted value must be canonical.",
+                parameterName);
+        }
+
+        ValidateContent(
+            value,
+            maxLength,
+            parameterName);
+
+        return value;
+    }
+
+    internal static string? ValidateCanonicalOptional(
+        string? value,
+        int maxLength,
+        string parameterName)
+    {
+        if (value is null)
+        {
+            ValidateMaximumLength(maxLength);
+
+            return null;
+        }
+
+        return ValidateCanonicalRequired(
+            value,
+            maxLength,
+            parameterName);
+    }
+
     private static void ValidateMaximumLength(int maxLength)
     {
         if (maxLength <= 0)

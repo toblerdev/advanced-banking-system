@@ -1,4 +1,3 @@
-
 using ABS.Domain.Constants;
 using ABS.Domain.Validation;
 
@@ -25,23 +24,21 @@ public sealed class Customer
     private Customer(
         long customerId,
         string customerNumber,
+        long customerTypeId,
+        long customerStatusId,
         IndividualCustomer individualCustomer,
-        DateTimeOffset timestamp)
+        DateTimeOffset statusEffectiveFrom,
+        DateTimeOffset createdAt,
+        DateTimeOffset updatedAt)
     {
         CustomerId = customerId;
         CustomerNumber = customerNumber;
-
-        CustomerTypeId = CustomerTypeConstants.IndividualId;
-        CustomerStatusId = CustomerStatusConstants.PendingId;
-
-        DateTimeOffset utcTimestamp =
-            timestamp.ToUniversalTime();
-
-        StatusEffectiveFrom = utcTimestamp;
-        CreatedAt = utcTimestamp;
-        UpdatedAt = utcTimestamp;
-
+        CustomerTypeId = customerTypeId;
+        CustomerStatusId = customerStatusId;
         IndividualCustomer = individualCustomer;
+        StatusEffectiveFrom = statusEffectiveFrom;
+        CreatedAt = createdAt;
+        UpdatedAt = updatedAt;
     }
 
     public static Customer CreateIndividual(
@@ -54,25 +51,145 @@ public sealed class Customer
         DateTimeOffset timestamp)
     {
         string normalizedCustomerNumber =
-            StringValidator.ValidateRequired(
+            IdentifierValidator.NormalizeRequired(
                 customerNumber,
-                20,
+                CustomerConstants.CustomerNumberMaxLength,
                 nameof(customerNumber));
 
-        const long unassignedCustomerId = 0L;
-
-        var individualCustomer = new IndividualCustomer(
-            unassignedCustomerId,
+        var individualCustomer = IndividualCustomer.Create(
             firstName,
             middleName,
             lastName,
             dateOfBirth,
             currentDate);
 
+        DateTimeOffset utcTimestamp =
+            timestamp.ToUniversalTime();
+
         return new Customer(
-            unassignedCustomerId,
+            CustomerConstants.UnassignedCustomerId,
             normalizedCustomerNumber,
+            CustomerTypeConstants.IndividualId,
+            CustomerStatusConstants.PendingId,
             individualCustomer,
-            timestamp);
+            utcTimestamp,
+            utcTimestamp,
+            utcTimestamp);
+    }
+
+    public static Customer ReconstituteIndividual(
+        long customerId,
+        string customerNumber,
+        long customerTypeId,
+        long customerStatusId,
+        string firstName,
+        string? middleName,
+        string lastName,
+        DateOnly dateOfBirth,
+        DateOnly currentDate,
+        DateTimeOffset statusEffectiveFrom,
+        DateTimeOffset createdAt,
+        DateTimeOffset updatedAt)
+    {
+        if (customerId <= CustomerConstants.UnassignedCustomerId)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(customerId),
+                "Persisted customer identity must be greater than zero.");
+        }
+
+        string canonicalCustomerNumber =
+            IdentifierValidator.ValidateCanonicalRequired(
+                customerNumber,
+                CustomerConstants.CustomerNumberMaxLength,
+                nameof(customerNumber));
+
+        if (customerTypeId != CustomerTypeConstants.IndividualId)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(customerTypeId),
+                "Customer classification must be Individual.");
+        }
+
+        ValidateCustomerStatus(customerStatusId);
+
+        DateTimeOffset utcStatusEffectiveFrom =
+            ValidatePersistedTimestamp(
+                statusEffectiveFrom,
+                nameof(statusEffectiveFrom));
+
+        DateTimeOffset utcCreatedAt =
+            ValidatePersistedTimestamp(
+                createdAt,
+                nameof(createdAt));
+
+        DateTimeOffset utcUpdatedAt =
+            ValidatePersistedTimestamp(
+                updatedAt,
+                nameof(updatedAt));
+
+        if (utcCreatedAt > utcStatusEffectiveFrom)
+        {
+            throw new ArgumentException(
+                "Status effective timestamp cannot precede creation.",
+                nameof(statusEffectiveFrom));
+        }
+
+        if (utcStatusEffectiveFrom > utcUpdatedAt)
+        {
+            throw new ArgumentException(
+                "Updated timestamp cannot precede status effective timestamp.",
+                nameof(updatedAt));
+        }
+
+        var individualCustomer =
+            IndividualCustomer.Reconstitute(
+                customerId,
+                firstName,
+                middleName,
+                lastName,
+                dateOfBirth,
+                currentDate);
+
+        return new Customer(
+            customerId,
+            canonicalCustomerNumber,
+            customerTypeId,
+            customerStatusId,
+            individualCustomer,
+            utcStatusEffectiveFrom,
+            utcCreatedAt,
+            utcUpdatedAt);
+    }
+
+    private static void ValidateCustomerStatus(
+        long customerStatusId)
+    {
+        if (customerStatusId != CustomerStatusConstants.PendingId &&
+            customerStatusId != CustomerStatusConstants.ActiveId &&
+            customerStatusId != CustomerStatusConstants.InactiveId &&
+            customerStatusId != CustomerStatusConstants.DeceasedId)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(customerStatusId),
+                "Customer status is not supported.");
+        }
+    }
+
+    private static DateTimeOffset ValidatePersistedTimestamp(
+        DateTimeOffset timestamp,
+        string parameterName)
+    {
+        DateTimeOffset utcTimestamp =
+            timestamp.ToUniversalTime();
+
+        if (utcTimestamp == DateTimeOffset.MinValue)
+        {
+            throw new ArgumentOutOfRangeException(
+                parameterName,
+                "Persisted timestamp must be valid.");
+        }
+
+        return utcTimestamp;
     }
 }

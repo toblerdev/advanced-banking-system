@@ -168,6 +168,66 @@ public class CustomerTests
         Assert.Equal(customerNumber, customer.CustomerNumber);
     }
 
+    [Theory]
+    [InlineData("ab-001", "AB-001")]
+    [InlineData("  0001_ab-9  ", "0001_AB-9")]
+    [InlineData("a", "A")]
+    [InlineData("0000001", "0000001")]
+    [InlineData("abcdefghijklmnopqrst", "ABCDEFGHIJKLMNOPQRST")]
+    [InlineData(" -_ ", "-_")]
+    public void CreateIndividual_NormalizesAsciiCustomerNumber(
+        string customerNumber,
+        string expectedCustomerNumber)
+    {
+        Customer customer = CreateCustomer(customerNumber);
+
+        Assert.Equal(
+            expectedCustomerNumber,
+            customer.CustomerNumber);
+    }
+
+    [Theory]
+    [InlineData("AB 123")]
+    [InlineData("AB.123")]
+    [InlineData("AB/123")]
+    [InlineData("AB+123")]
+    [InlineData("AB\t123")]
+    [InlineData("AB\n123")]
+    [InlineData("AB:123")]
+    public void CreateIndividual_RejectsInvalidAsciiCustomerNumber(
+        string customerNumber)
+    {
+        var exception = Assert.Throws<ArgumentException>(
+            () => CreateCustomer(customerNumber));
+
+        Assert.Equal("customerNumber", exception.ParamName);
+    }
+
+    [Fact]
+    public void CreateIndividual_WithDefaultTimestamp_PreservesExistingBehavior()
+    {
+        Customer customer = Customer.CreateIndividual(
+            "C0001001",
+            "John",
+            null,
+            "Smith",
+            DateOfBirth,
+            CurrentDate,
+            default(DateTimeOffset));
+
+        Assert.Equal(
+            DateTimeOffset.MinValue,
+            customer.CreatedAt);
+
+        Assert.Equal(
+            DateTimeOffset.MinValue,
+            customer.StatusEffectiveFrom);
+
+        Assert.Equal(
+            DateTimeOffset.MinValue,
+            customer.UpdatedAt);
+    }
+
     [Fact]
     public void CreateIndividual_RejectsOversizedCustomerNumber()
     {
