@@ -62,7 +62,7 @@ public class CustomerAggregateIntegrityTests
     }
 
     [Fact]
-    public void Customer_HasOnlyApprovedPublicFactory()
+    public void Customer_HasOnlyApprovedPublicFactories()
     {
         MethodInfo[] methods =
             typeof(Customer).GetMethods(
@@ -70,10 +70,23 @@ public class CustomerAggregateIntegrityTests
                 BindingFlags.Static |
                 BindingFlags.DeclaredOnly);
 
-        MethodInfo factory = Assert.Single(methods);
+        string[] expectedFactoryNames =
+        [
+            "CreateIndividual",
+            "ReconstituteIndividual"
+        ];
 
-        Assert.Equal("CreateIndividual", factory.Name);
-        Assert.Equal(typeof(Customer), factory.ReturnType);
+        string[] actualFactoryNames = methods
+            .Select(method => method.Name)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(expectedFactoryNames, actualFactoryNames);
+
+        Assert.All(methods, method =>
+        {
+            Assert.Equal(typeof(Customer), method.ReturnType);
+        });
     }
 
     [Fact]

@@ -64,25 +64,35 @@ public class CustomerUnicodeValidationTests
         };
     }
 
-    [Fact]
-    public void CustomerNumber_AcceptsTwentyUnicodeCharacters()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(10)]
+    [InlineData(20)]
+    [InlineData(21)]
+    public void CustomerNumber_RejectsSupplementaryUnicodeCharacters(
+        int characterCount)
     {
-        string value = CreateUnicodeString(20);
-
-        Customer customer = CreateCustomer(
-            customerNumber: value);
-
-        Assert.Equal(40, value.Length);
-        Assert.Equal(value, customer.CustomerNumber);
-    }
-
-    [Fact]
-    public void CustomerNumber_RejectsTwentyOneUnicodeCharacters()
-    {
-        string value = CreateUnicodeString(21);
+        string value = CreateUnicodeString(characterCount);
 
         var exception = Assert.Throws<ArgumentException>(
             () => CreateCustomer(customerNumber: value));
+
+        Assert.Equal("customerNumber", exception.ParamName);
+    }
+
+    [Theory]
+    [InlineData("\u00C4B-123")]
+    [InlineData("\u5168123")]
+    [InlineData("\uFF21B-123")]
+    [InlineData("\u0661\u0662\u0663")]
+    [InlineData("A\u212A-01")]
+    [InlineData("\u0131B-01")]
+    public void CustomerNumber_RejectsNonAsciiBmpCharacters(
+        string customerNumber)
+    {
+        var exception = Assert.Throws<ArgumentException>(
+            () => CreateCustomer(
+                customerNumber: customerNumber));
 
         Assert.Equal("customerNumber", exception.ParamName);
     }
