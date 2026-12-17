@@ -1,5 +1,6 @@
 using ABS.Domain.Constants;
 using ABS.Domain.Validation;
+using ABS.Domain.ValueObjects;
 
 namespace ABS.Domain.Entities;
 
@@ -160,6 +161,80 @@ public sealed class Customer
             utcStatusEffectiveFrom,
             utcCreatedAt,
             utcUpdatedAt);
+    }
+
+    public CustomerLifecycleTransition Activate(
+        CustomerLifecycleReviewEvidence reviewEvidence,
+        CustomerLifecycleChangeContext changeContext)
+    {
+        CustomerLifecycleValidator.ValidateActivation(
+            this,
+            reviewEvidence,
+            changeContext);
+
+        return ApplyLifecycleChange(
+            CustomerStatusConstants.ActiveId,
+            changeContext);
+    }
+
+    public CustomerLifecycleTransition Deactivate(
+        IReadOnlyCollection<CustomerLifecycleRelationship> relationships,
+        CustomerLifecycleChangeContext changeContext)
+    {
+        CustomerLifecycleValidator.ValidateDeactivation(
+            this,
+            relationships,
+            changeContext);
+
+        return ApplyLifecycleChange(
+            CustomerStatusConstants.InactiveId,
+            changeContext);
+    }
+
+    public CustomerLifecycleTransition Reactivate(
+        CustomerLifecycleReviewEvidence reviewEvidence,
+        CustomerLifecycleChangeContext changeContext)
+    {
+        CustomerLifecycleValidator.ValidateReactivation(
+            this,
+            reviewEvidence,
+            changeContext);
+
+        return ApplyLifecycleChange(
+            CustomerStatusConstants.ActiveId,
+            changeContext);
+    }
+
+    public CustomerLifecycleTransition MarkDeceased(
+        CustomerDeathConfirmation deathConfirmation,
+        CustomerLifecycleChangeContext changeContext)
+    {
+        CustomerLifecycleValidator.ValidateDeceasedDesignation(
+            this,
+            deathConfirmation,
+            changeContext);
+
+        return ApplyLifecycleChange(
+            CustomerStatusConstants.DeceasedId,
+            changeContext);
+    }
+
+    private CustomerLifecycleTransition ApplyLifecycleChange(
+        long newCustomerStatusId,
+        CustomerLifecycleChangeContext changeContext)
+    {
+        var transition = new CustomerLifecycleTransition(
+            CustomerId,
+            CustomerStatusId,
+            newCustomerStatusId,
+            StatusEffectiveFrom,
+            changeContext);
+
+        CustomerStatusId = newCustomerStatusId;
+        StatusEffectiveFrom = changeContext.EffectiveAt;
+        UpdatedAt = changeContext.EffectiveAt;
+
+        return transition;
     }
 
     private static void ValidateCustomerStatus(
