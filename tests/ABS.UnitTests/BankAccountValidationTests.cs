@@ -308,7 +308,10 @@ public class BankAccountValidationTests
             Assert.Throws<ArgumentOutOfRangeException>(
                 () => account.Deposit(
                     amount,
-                    originalUpdatedAt.AddMinutes(1)));
+                    originalUpdatedAt.AddMinutes(1),
+                    AccountRestrictionEvaluationTestData.CreateSnapshot(
+                        accountId: account.AccountId,
+                        effectiveAt: originalUpdatedAt.AddMinutes(1))));
 
         Assert.Equal("amount", exception.ParamName);
         Assert.Equal(originalBalance, account.Balance);
@@ -353,7 +356,10 @@ public class BankAccountValidationTests
         Assert.Throws<InvalidOperationException>(
             () => account.Deposit(
                 100.00m,
-                originalUpdatedAt.AddMinutes(1)));
+                originalUpdatedAt.AddMinutes(1),
+                AccountRestrictionEvaluationTestData.CreateSnapshot(
+                    accountId: account.AccountId,
+                    effectiveAt: originalUpdatedAt.AddMinutes(1))));
 
         Assert.Equal(originalBalance, account.Balance);
         Assert.Equal(originalUpdatedAt, account.UpdatedAt);
@@ -372,7 +378,10 @@ public class BankAccountValidationTests
             Assert.Throws<ArgumentOutOfRangeException>(
                 () => account.Deposit(
                     100.00m,
-                    originalUpdatedAt.AddTicks(-1)));
+                    originalUpdatedAt.AddTicks(-1),
+                    AccountRestrictionEvaluationTestData.CreateSnapshot(
+                        accountId: account.AccountId,
+                        effectiveAt: originalUpdatedAt.AddTicks(-1))));
 
         Assert.Equal("timestamp", exception.ParamName);
         Assert.Equal(originalBalance, account.Balance);
@@ -391,7 +400,10 @@ public class BankAccountValidationTests
         Assert.Throws<OverflowException>(
             () => account.Deposit(
                 1.00m,
-                originalUpdatedAt.AddMinutes(1)));
+                originalUpdatedAt.AddMinutes(1),
+                AccountRestrictionEvaluationTestData.CreateSnapshot(
+                    accountId: account.AccountId,
+                    effectiveAt: originalUpdatedAt.AddMinutes(1))));
 
         Assert.Equal(originalBalance, account.Balance);
         Assert.Equal(originalUpdatedAt, account.UpdatedAt);

@@ -1,4 +1,6 @@
 using ABS.Domain.Constants;
+using ABS.Domain.Enums;
+using ABS.Domain.Services;
 using ABS.Domain.Validation;
 using ABS.Domain.ValueObjects;
 
@@ -321,7 +323,8 @@ public sealed class BankAccount
 
     public void Deposit(
         decimal amount,
-        DateTimeOffset timestamp)
+        DateTimeOffset timestamp,
+        AccountRestrictionSnapshot restrictionSnapshot)
     {
         if (amount <= 0.00m)
         {
@@ -344,6 +347,22 @@ public sealed class BankAccount
             throw new ArgumentOutOfRangeException(
                 nameof(timestamp),
                 "Deposit timestamp cannot precede UpdatedAt.");
+        }
+
+        ArgumentNullException.ThrowIfNull(restrictionSnapshot);
+
+        AccountRestrictionEvaluationResult restrictionResult =
+            AccountRestrictionEvaluator.Evaluate(
+                this,
+                AccountRestrictionOperation.Deposit,
+                restrictionSnapshot,
+                utcTimestamp);
+
+        if (restrictionResult.Status !=
+            AccountRestrictionEvaluationStatus.Clear)
+        {
+            throw new InvalidOperationException(
+                $"Deposit restriction evaluation failed: {restrictionResult.Status}.");
         }
 
         decimal newBalance = Balance + amount;

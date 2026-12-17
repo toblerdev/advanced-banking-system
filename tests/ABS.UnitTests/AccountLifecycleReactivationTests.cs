@@ -330,7 +330,10 @@ public class AccountLifecycleReactivationTests
             account,
             () => account.Deposit(
                 100.00m,
-                AccountLifecycleTestData.EffectiveAt));
+                AccountLifecycleTestData.EffectiveAt,
+                AccountRestrictionEvaluationTestData.CreateSnapshot(
+                    accountId: account.AccountId,
+                    effectiveAt: AccountLifecycleTestData.EffectiveAt)));
 
         Assert.Equal(
             AccountStatusConstants.DormantId,

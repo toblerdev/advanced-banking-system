@@ -251,7 +251,10 @@ public class BankAccountTests
 
         account.Deposit(
             500.00m,
-            account.UpdatedAt.AddMinutes(1));
+            account.UpdatedAt.AddMinutes(1),
+            AccountRestrictionEvaluationTestData.CreateSnapshot(
+                accountId: account.AccountId,
+                effectiveAt: account.UpdatedAt.AddMinutes(1)));
 
         Assert.Equal(3000.00m, account.Balance);
     }
@@ -263,7 +266,12 @@ public class BankAccountTests
 
         var timestamp = account.UpdatedAt.AddMinutes(1);
 
-        account.Deposit(100.00m, timestamp);
+        account.Deposit(
+            100.00m,
+            timestamp,
+            AccountRestrictionEvaluationTestData.CreateSnapshot(
+                accountId: account.AccountId,
+                effectiveAt: timestamp));
 
         Assert.Equal(timestamp, account.UpdatedAt);
     }
@@ -279,7 +287,10 @@ public class BankAccountTests
 
         account.Deposit(
             100.00m,
-            account.UpdatedAt.AddMinutes(1));
+            account.UpdatedAt.AddMinutes(1),
+            AccountRestrictionEvaluationTestData.CreateSnapshot(
+                accountId: account.AccountId,
+                effectiveAt: account.UpdatedAt.AddMinutes(1)));
 
         Assert.Equal(createdAt, account.CreatedAt);
         Assert.Equal(
@@ -299,7 +310,12 @@ public class BankAccountTests
             .AddMinutes(1)
             .ToOffset(TimeSpan.FromHours(8));
 
-        account.Deposit(100.00m, timestamp);
+        account.Deposit(
+            100.00m,
+            timestamp,
+            AccountRestrictionEvaluationTestData.CreateSnapshot(
+                accountId: account.AccountId,
+                effectiveAt: timestamp));
 
         Assert.Equal(
             timestamp.ToUniversalTime(),
@@ -317,7 +333,12 @@ public class BankAccountTests
 
         var timestamp = account.UpdatedAt;
 
-        account.Deposit(100.00m, timestamp);
+        account.Deposit(
+            100.00m,
+            timestamp,
+            AccountRestrictionEvaluationTestData.CreateSnapshot(
+                accountId: account.AccountId,
+                effectiveAt: timestamp));
 
         Assert.Equal(2600.00m, account.Balance);
         Assert.Equal(timestamp, account.UpdatedAt);
@@ -330,11 +351,17 @@ public class BankAccountTests
 
         account.Deposit(
             100.00m,
-            account.UpdatedAt.AddMinutes(1));
+            account.UpdatedAt.AddMinutes(1),
+            AccountRestrictionEvaluationTestData.CreateSnapshot(
+                accountId: account.AccountId,
+                effectiveAt: account.UpdatedAt.AddMinutes(1)));
 
         account.Deposit(
             200.00m,
-            account.UpdatedAt.AddMinutes(1));
+            account.UpdatedAt.AddMinutes(1),
+            AccountRestrictionEvaluationTestData.CreateSnapshot(
+                accountId: account.AccountId,
+                effectiveAt: account.UpdatedAt.AddMinutes(1)));
 
         Assert.Equal(2800.00m, account.Balance);
     }
