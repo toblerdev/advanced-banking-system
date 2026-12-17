@@ -1,4 +1,6 @@
 using ABS.Domain.Constants;
+using ABS.Domain.Validation;
+using ABS.Domain.ValueObjects;
 
 namespace ABS.Domain.Entities;
 
@@ -179,6 +181,142 @@ public sealed class BankAccount
             utcProductEffectiveFrom,
             utcCreatedAt,
             utcUpdatedAt);
+    }
+
+    public AccountLifecycleTransition OpenAccount(
+        AccountLifecycleRelationshipSnapshot relationshipSnapshot,
+        IReadOnlyCollection<Customer> customers,
+        IReadOnlyCollection<RelationshipRole> relationshipRoles,
+        BankConfiguration bankConfiguration,
+        AccountOpeningFundingEvidence fundingEvidence,
+        AccountLifecycleChangeContext changeContext)
+    {
+        AccountLifecycleValidator.ValidateOpening(
+            this,
+            relationshipSnapshot,
+            customers,
+            relationshipRoles,
+            bankConfiguration,
+            fundingEvidence,
+            changeContext);
+
+        return ApplyLifecycleChange(
+            AccountStatus.Open,
+            changeContext,
+            Array.Empty<AccountRelationshipArchivalInstruction>());
+    }
+
+    public AccountLifecycleTransition MarkDormant(
+        AccountLifecycleRelationshipSnapshot relationshipSnapshot,
+        IReadOnlyCollection<RelationshipRole> relationshipRoles,
+        BankConfiguration bankConfiguration,
+        AccountQualifyingActivityEvidence activityEvidence,
+        bool grandfatheringEstablished,
+        AccountLifecycleChangeContext changeContext)
+    {
+        AccountLifecycleValidator.ValidateDormancyDesignation(
+            this,
+            relationshipSnapshot,
+            relationshipRoles,
+            bankConfiguration,
+            activityEvidence,
+            grandfatheringEstablished,
+            changeContext);
+
+        return ApplyLifecycleChange(
+            AccountStatus.Dormant,
+            changeContext,
+            Array.Empty<AccountRelationshipArchivalInstruction>());
+    }
+
+    public AccountLifecycleTransition Reactivate(
+        AccountLifecycleRelationshipSnapshot relationshipSnapshot,
+        IReadOnlyCollection<RelationshipRole> relationshipRoles,
+        BankConfiguration bankConfiguration,
+        AccountReactivationReviewEvidence? reviewEvidence,
+        bool grandfatheringEstablished,
+        AccountLifecycleChangeContext changeContext)
+    {
+        AccountLifecycleValidator.ValidateReactivation(
+            this,
+            relationshipSnapshot,
+            relationshipRoles,
+            bankConfiguration,
+            reviewEvidence,
+            grandfatheringEstablished,
+            changeContext);
+
+        return ApplyLifecycleChange(
+            AccountStatus.Open,
+            changeContext,
+            Array.Empty<AccountRelationshipArchivalInstruction>());
+    }
+
+    public AccountLifecycleTransition Close(
+        AccountLifecycleRelationshipSnapshot relationshipSnapshot,
+        AccountClosureFinancialClearance financialClearance,
+        AccountClosureRestrictionClearance restrictionClearance,
+        AccountLifecycleChangeContext changeContext)
+    {
+        IReadOnlyCollection<AccountRelationshipArchivalInstruction>
+            archivalInstructions =
+                AccountLifecycleValidator.ValidateAndPrepareTermination(
+                    this,
+                    AccountStatus.Closed,
+                    relationshipSnapshot,
+                    financialClearance,
+                    restrictionClearance,
+                    changeContext);
+
+        return ApplyLifecycleChange(
+            AccountStatus.Closed,
+            changeContext,
+            archivalInstructions);
+    }
+
+    public AccountLifecycleTransition Cancel(
+        AccountLifecycleRelationshipSnapshot relationshipSnapshot,
+        AccountClosureFinancialClearance financialClearance,
+        AccountClosureRestrictionClearance restrictionClearance,
+        AccountLifecycleChangeContext changeContext)
+    {
+        IReadOnlyCollection<AccountRelationshipArchivalInstruction>
+            archivalInstructions =
+                AccountLifecycleValidator.ValidateAndPrepareTermination(
+                    this,
+                    AccountStatus.Cancelled,
+                    relationshipSnapshot,
+                    financialClearance,
+                    restrictionClearance,
+                    changeContext);
+
+        return ApplyLifecycleChange(
+            AccountStatus.Cancelled,
+            changeContext,
+            archivalInstructions);
+    }
+
+    private AccountLifecycleTransition ApplyLifecycleChange(
+        AccountStatus newStatus,
+        AccountLifecycleChangeContext changeContext,
+        IReadOnlyCollection<AccountRelationshipArchivalInstruction>
+            archivalInstructions)
+    {
+        var transition = new AccountLifecycleTransition(
+            AccountId,
+            AccountStatusId,
+            newStatus.AccountStatusId,
+            StatusEffectiveFrom,
+            changeContext,
+            archivalInstructions);
+
+        Status = newStatus;
+
+        StatusEffectiveFrom = changeContext.EffectiveAt;
+
+        UpdatedAt = changeContext.EffectiveAt;
+
+        return transition;
     }
 
     public void Deposit(
