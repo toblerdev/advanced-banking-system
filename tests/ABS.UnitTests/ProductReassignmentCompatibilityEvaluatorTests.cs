@@ -373,3 +373,391 @@ internal static class ProductReassignmentTestData
             updatedAt: updatedAt ?? createdAt.AddDays(1));
     }
 }
+
+
+public sealed class
+    ProductReassignmentCompatibilityEvaluatorMonetaryTests
+{
+    private static readonly DateTimeOffset CreatedAt =
+        new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    private static readonly DateTimeOffset EvaluationAt =
+        CreatedAt.AddDays(2);
+
+    private static ABS.Domain.Entities.AccountProduct CreateProduct(
+        long productId,
+        decimal minimumBalance = 0m,
+        decimal minimumOpeningDeposit = 0m,
+        bool isAssignable = true,
+        bool allowIndividualCustomers = true)
+    {
+        return ABS.Domain.Entities.AccountProduct.Reconstitute(
+            accountProductId: productId,
+            accountTypeId:
+                ABS.Domain.Constants.AccountTypeConstants.CheckingId,
+            productCode: $"MONETARY_{productId}",
+            description: "Monetary reassignment test product",
+            currencyCode: "USD",
+            effectiveFrom: CreatedAt,
+            createdAt: CreatedAt,
+            updatedAt: CreatedAt,
+            maxJointOwners: null,
+            maxCoBorrowers: null,
+            dormancyEnabled: null,
+            dormancyThresholdDays: null,
+            allowDormantDeposits: null,
+            requireDormancyReactivation: null,
+            minimumOpeningDeposit: minimumOpeningDeposit,
+            minimumBalance: minimumBalance,
+            allowOverdraft: false,
+            allowIndividualCustomers: allowIndividualCustomers,
+            allowOrganizationCustomers: false,
+            isAssignable: isAssignable);
+    }
+
+    private static ABS.Domain.Entities.BankAccount CreateAccount(
+        decimal balance,
+        ABS.Domain.Entities.AccountStatus? status = null)
+    {
+        var product = CreateProduct(101L);
+
+        return ABS.Domain.Entities.BankAccount.Reconstitute(
+            accountId: 1001L,
+            accountNumber: "0000010001",
+            product: product,
+            status: status ??
+                ABS.Domain.Entities.AccountStatus.Open,
+            balance: balance,
+            statusEffectiveFrom: CreatedAt,
+            productEffectiveFrom: CreatedAt,
+            createdAt: CreatedAt,
+            updatedAt: CreatedAt);
+    }
+
+    public static TheoryData<decimal, decimal, bool>
+        MonetaryBoundaryCases =>
+        new()
+        {
+            { 0m, 0m, true },
+            { 0m, 0.01m, false },
+            { 99.99m, 100m, false },
+            { 100m, 100m, true },
+            { 100.01m, 100m, true },
+            { 100.24m, 100.25m, false },
+            { 100.25m, 100.25m, true },
+            { 100.26m, 100.25m, true },
+            { 100.2500m, 100.25m, true },
+            {
+                999_999_999_999_999.98m,
+                999_999_999_999_999.99m,
+                false
+            },
+            {
+                999_999_999_999_999.99m,
+                999_999_999_999_999.99m,
+                true
+            }
+        };
+
+    [Theory]
+    [MemberData(nameof(MonetaryBoundaryCases))]
+    public void Evaluate_EnforcesExactMonetaryBoundaries(
+        decimal balance,
+        decimal minimumBalance,
+        bool expectedCompatible)
+    {
+        var account = CreateAccount(balance);
+
+        var destination = CreateProduct(
+            102L,
+            minimumBalance: minimumBalance);
+
+        var expected = expectedCompatible
+            ? ABS.Domain.Enums.ProductReassignmentCompatibilityResult
+                .Compatible
+            : ABS.Domain.Enums.ProductReassignmentCompatibilityResult
+                .InsufficientMinimumBalance;
+
+        var result =
+            ABS.Domain.Services
+                .ProductReassignmentCompatibilityEvaluator
+                .Evaluate(account, destination, EvaluationAt);
+
+        Assert.Equal(expected, result);
+    }
+
+    [Fact]
+    public void Evaluate_AcceptsEquivalentCurrencyDefinitions()
+    {
+        var account = CreateAccount(100m);
+
+        var destination = CreateProduct(
+            102L,
+            minimumBalance: 100m);
+
+        Assert.NotSame(
+            account.Currency,
+            destination.Currency);
+
+        Assert.True(
+            account.Currency.HasSameDefinition(
+                destination.Currency));
+
+        var result =
+            ABS.Domain.Services
+                .ProductReassignmentCompatibilityEvaluator
+                .Evaluate(account, destination, EvaluationAt);
+
+        Assert.Equal(
+            ABS.Domain.Enums.ProductReassignmentCompatibilityResult
+                .Compatible,
+            result);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Evaluate_PreservesAccountMonetaryAndLifecycleState(
+        bool compatible)
+    {
+        var account = CreateAccount(100.25m);
+
+        var destination = CreateProduct(
+            102L,
+            minimumBalance: compatible
+                ? 100.25m
+                : 100.26m);
+
+        var originalBalance = account.CurrentBalance;
+        var originalCurrency = account.Currency;
+        var originalProduct = account.Product;
+        var originalStatus = account.Status;
+        var originalAccountId = account.AccountId;
+        var originalAccountNumber = account.AccountNumber;
+        var originalCreatedAt = account.CreatedAt;
+        var originalUpdatedAt = account.UpdatedAt;
+        var originalStatusEffectiveFrom =
+            account.StatusEffectiveFrom;
+        var originalProductEffectiveFrom =
+            account.ProductEffectiveFrom;
+
+        var result =
+            ABS.Domain.Services
+                .ProductReassignmentCompatibilityEvaluator
+                .Evaluate(account, destination, EvaluationAt);
+
+        var expected = compatible
+            ? ABS.Domain.Enums.ProductReassignmentCompatibilityResult
+                .Compatible
+            : ABS.Domain.Enums.ProductReassignmentCompatibilityResult
+                .InsufficientMinimumBalance;
+
+        Assert.Equal(expected, result);
+
+        Assert.Same(originalBalance, account.CurrentBalance);
+        Assert.Same(originalCurrency, account.Currency);
+        Assert.Same(originalProduct, account.Product);
+        Assert.Same(originalStatus, account.Status);
+
+        Assert.Equal(100.25m, account.Balance);
+        Assert.Equal(originalAccountId, account.AccountId);
+        Assert.Equal(originalAccountNumber, account.AccountNumber);
+        Assert.Equal(originalCreatedAt, account.CreatedAt);
+        Assert.Equal(originalUpdatedAt, account.UpdatedAt);
+
+        Assert.Equal(
+            originalStatusEffectiveFrom,
+            account.StatusEffectiveFrom);
+
+        Assert.Equal(
+            originalProductEffectiveFrom,
+            account.ProductEffectiveFrom);
+    }
+
+    [Fact]
+    public void Evaluate_PreservesDestinationMonetaryRequirements()
+    {
+        var account = CreateAccount(100.25m);
+
+        var destination = CreateProduct(
+            102L,
+            minimumBalance: 100.25m,
+            minimumOpeningDeposit: 500m);
+
+        var originalCurrency = destination.Currency;
+
+        var originalMinimumBalance =
+            destination.MinimumBalanceAmount;
+
+        var originalOpeningDeposit =
+            destination.MinimumOpeningDepositAmount;
+
+        var originalUpdatedAt = destination.UpdatedAt;
+
+        var result =
+            ABS.Domain.Services
+                .ProductReassignmentCompatibilityEvaluator
+                .Evaluate(account, destination, EvaluationAt);
+
+        Assert.Equal(
+            ABS.Domain.Enums.ProductReassignmentCompatibilityResult
+                .Compatible,
+            result);
+
+        Assert.Same(
+            originalCurrency,
+            destination.Currency);
+
+        Assert.Same(
+            originalMinimumBalance,
+            destination.MinimumBalanceAmount);
+
+        Assert.Same(
+            originalOpeningDeposit,
+            destination.MinimumOpeningDepositAmount);
+
+        Assert.Equal(originalUpdatedAt, destination.UpdatedAt);
+    }
+
+    [Fact]
+    public void Evaluate_DoesNotEnforceOpeningDepositRequirement()
+    {
+        var account = CreateAccount(100.25m);
+
+        var destination = CreateProduct(
+            102L,
+            minimumBalance: 100.25m,
+            minimumOpeningDeposit:
+                999_999_999_999_999.99m);
+
+        var result =
+            ABS.Domain.Services
+                .ProductReassignmentCompatibilityEvaluator
+                .Evaluate(account, destination, EvaluationAt);
+
+        Assert.Equal(
+            ABS.Domain.Enums.ProductReassignmentCompatibilityResult
+                .Compatible,
+            result);
+    }
+
+    [Fact]
+    public void Evaluate_AccountStatusPrecedesMinimumBalance()
+    {
+        var account = CreateAccount(
+            0m,
+            ABS.Domain.Entities.AccountStatus.Pending);
+
+        var destination = CreateProduct(
+            102L,
+            minimumBalance: 100m);
+
+        var result =
+            ABS.Domain.Services
+                .ProductReassignmentCompatibilityEvaluator
+                .Evaluate(account, destination, EvaluationAt);
+
+        Assert.Equal(
+            ABS.Domain.Enums.ProductReassignmentCompatibilityResult
+                .AccountNotOpen,
+            result);
+    }
+
+    [Fact]
+    public void Evaluate_AssignabilityPrecedesMinimumBalance()
+    {
+        var account = CreateAccount(0m);
+
+        var destination = CreateProduct(
+            102L,
+            minimumBalance: 100m,
+            isAssignable: false);
+
+        var result =
+            ABS.Domain.Services
+                .ProductReassignmentCompatibilityEvaluator
+                .Evaluate(account, destination, EvaluationAt);
+
+        Assert.Equal(
+            ABS.Domain.Enums.ProductReassignmentCompatibilityResult
+                .DestinationNotAssignable,
+            result);
+    }
+
+    [Fact]
+    public void Evaluate_CustomerEligibilityPrecedesMinimumBalance()
+    {
+        var account = CreateAccount(0m);
+
+        var destination = CreateProduct(
+            102L,
+            minimumBalance: 100m,
+            allowIndividualCustomers: false);
+
+        var result =
+            ABS.Domain.Services
+                .ProductReassignmentCompatibilityEvaluator
+                .Evaluate(account, destination, EvaluationAt);
+
+        Assert.Equal(
+            ABS.Domain.Enums.ProductReassignmentCompatibilityResult
+                .IndividualCustomersNotAllowed,
+            result);
+    }
+
+    [Fact]
+    public void Evaluate_MinimumBalancePrecedesAssignmentTimestamp()
+    {
+        var account = CreateAccount(0m);
+
+        var destination = CreateProduct(
+            102L,
+            minimumBalance: 100m);
+
+        var result =
+            ABS.Domain.Services
+                .ProductReassignmentCompatibilityEvaluator
+                .Evaluate(
+                    account,
+                    destination,
+                    account.ProductEffectiveFrom);
+
+        Assert.Equal(
+            ABS.Domain.Enums.ProductReassignmentCompatibilityResult
+                .InsufficientMinimumBalance,
+            result);
+    }
+
+    [Fact]
+    public void Evaluate_RepeatedEvaluationsRemainDeterministic()
+    {
+        var account = CreateAccount(100.25m);
+
+        var destination = CreateProduct(
+            102L,
+            minimumBalance: 100.25m);
+
+        var originalBalance = account.CurrentBalance;
+        var originalUpdatedAt = account.UpdatedAt;
+
+        for (int index = 0; index < 10; index++)
+        {
+            var result =
+                ABS.Domain.Services
+                    .ProductReassignmentCompatibilityEvaluator
+                    .Evaluate(
+                        account,
+                        destination,
+                        EvaluationAt);
+
+            Assert.Equal(
+                ABS.Domain.Enums
+                    .ProductReassignmentCompatibilityResult
+                    .Compatible,
+                result);
+        }
+
+        Assert.Same(originalBalance, account.CurrentBalance);
+        Assert.Equal(originalUpdatedAt, account.UpdatedAt);
+    }
+}

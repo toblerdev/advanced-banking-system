@@ -285,3 +285,294 @@ public class AccountProductTests
             TestTimestamp);
     }
 }
+
+
+public sealed class AccountProductMonetaryTests
+{
+    private static readonly DateTimeOffset MonetaryTimestamp =
+        new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    private static ABS.Domain.Entities.AccountProduct CreateProduct(
+        decimal minimumOpeningDeposit = 0m,
+        decimal minimumBalance = 0m,
+        long accountTypeId =
+            ABS.Domain.Constants.AccountTypeConstants.CheckingId)
+    {
+        return ABS.Domain.Entities.AccountProduct.Create(
+            accountTypeId: accountTypeId,
+            productCode: "MONETARY_TEST",
+            description: "Monetary test product",
+            currencyCode: "USD",
+            timestamp: MonetaryTimestamp,
+            minimumOpeningDeposit: minimumOpeningDeposit,
+            minimumBalance: minimumBalance);
+    }
+
+    [Fact]
+    public void Create_UsesCanonicalUsdCurrency()
+    {
+        var product = CreateProduct();
+
+        Assert.Equal(
+            ABS.Domain.Constants.CurrencyConstants.UsdId,
+            product.CurrencyId);
+
+        Assert.Equal("USD", product.CurrencyCode);
+        Assert.Equal("840", product.Currency.CurrencyNumericCode);
+        Assert.Equal(2, product.Currency.MinorUnitDigits);
+        Assert.True(product.Currency.IsSupported);
+        Assert.True(product.Currency.IsActive);
+    }
+
+    [Fact]
+    public void Create_CurrencyProjectionsMatchDefinition()
+    {
+        var product = CreateProduct();
+
+        Assert.Equal(
+            product.Currency.CurrencyId,
+            product.CurrencyId);
+
+        Assert.Equal(
+            product.Currency.CurrencyCode,
+            product.CurrencyCode);
+    }
+
+    [Fact]
+    public void Create_MinimumOpeningDepositUsesProductCurrency()
+    {
+        var product = CreateProduct(
+            minimumOpeningDeposit: 100.25m);
+
+        Assert.Same(
+            product.Currency,
+            product.MinimumOpeningDepositAmount.Currency);
+
+        Assert.Equal(
+            100.25m,
+            product.MinimumOpeningDepositAmount.Amount);
+    }
+
+    [Fact]
+    public void Create_MinimumBalanceUsesProductCurrency()
+    {
+        var product = CreateProduct(
+            minimumBalance: 25.75m);
+
+        Assert.Same(
+            product.Currency,
+            product.MinimumBalanceAmount.Currency);
+
+        Assert.Equal(
+            25.75m,
+            product.MinimumBalanceAmount.Amount);
+    }
+
+    [Fact]
+    public void Create_PrimitiveAmountsMatchMoneyProjections()
+    {
+        var product = CreateProduct(
+            minimumOpeningDeposit: 125.50m,
+            minimumBalance: 75.25m);
+
+        Assert.Equal(
+            product.MinimumOpeningDepositAmount.Amount,
+            product.MinimumOpeningDeposit);
+
+        Assert.Equal(
+            product.MinimumBalanceAmount.Amount,
+            product.MinimumBalance);
+    }
+
+    [Fact]
+    public void Create_DefaultRequirementsAreCurrencyAwareZero()
+    {
+        var product = CreateProduct();
+
+        var expected =
+            ABS.Domain.ValueObjects.Money.Zero(
+                product.Currency);
+
+        Assert.Equal(
+            expected,
+            product.MinimumOpeningDepositAmount);
+
+        Assert.Equal(
+            expected,
+            product.MinimumBalanceAmount);
+    }
+
+    public static TheoryData<decimal> ValidMonetaryRequirements =>
+        new()
+        {
+            0m,
+            0.00m,
+            0.01m,
+            1m,
+            100.25m,
+            100.2500m,
+            2500.99m,
+            999_999_999_999_999.99m
+        };
+
+    [Theory]
+    [MemberData(nameof(ValidMonetaryRequirements))]
+    public void Create_PreservesValidOpeningDeposit(decimal amount)
+    {
+        var product = CreateProduct(
+            minimumOpeningDeposit: amount);
+
+        Assert.Equal(amount, product.MinimumOpeningDeposit);
+        Assert.Equal(
+            amount,
+            product.MinimumOpeningDepositAmount.Amount);
+    }
+
+    [Theory]
+    [MemberData(nameof(ValidMonetaryRequirements))]
+    public void Create_PreservesValidMinimumBalance(decimal amount)
+    {
+        var product = CreateProduct(
+            minimumBalance: amount);
+
+        Assert.Equal(amount, product.MinimumBalance);
+        Assert.Equal(
+            amount,
+            product.MinimumBalanceAmount.Amount);
+    }
+
+    [Theory]
+    [InlineData(ABS.Domain.Constants.AccountTypeConstants.CheckingId)]
+    [InlineData(ABS.Domain.Constants.AccountTypeConstants.SavingsId)]
+    public void Create_SupportedAccountTypesUseUsd(long accountTypeId)
+    {
+        var product = CreateProduct(
+            minimumOpeningDeposit: 100.25m,
+            minimumBalance: 50.50m,
+            accountTypeId: accountTypeId);
+
+        Assert.Equal(accountTypeId, product.AccountTypeId);
+        Assert.Equal("USD", product.CurrencyCode);
+
+        Assert.Equal(
+            "USD",
+            product.MinimumOpeningDepositAmount.CurrencyCode);
+
+        Assert.Equal(
+            "USD",
+            product.MinimumBalanceAmount.CurrencyCode);
+    }
+
+    [Fact]
+    public void Create_MonetaryRequirementsRemainIndependent()
+    {
+        var product = CreateProduct(
+            minimumOpeningDeposit: 100m,
+            minimumBalance: 25m);
+
+        var additionalAmount =
+            ABS.Domain.ValueObjects.Money.Create(
+                50m,
+                product.Currency);
+
+        var calculatedAmount =
+            product.MinimumOpeningDepositAmount.Add(
+                additionalAmount);
+
+        Assert.Equal(150m, calculatedAmount.Amount);
+        Assert.Equal(100m, product.MinimumOpeningDeposit);
+        Assert.Equal(25m, product.MinimumBalance);
+    }
+
+    [Theory]
+    [InlineData("Currency")]
+    [InlineData("CurrencyId")]
+    [InlineData("CurrencyCode")]
+    [InlineData("MinimumOpeningDepositAmount")]
+    [InlineData("MinimumBalanceAmount")]
+    [InlineData("MinimumOpeningDeposit")]
+    [InlineData("MinimumBalance")]
+    public void MonetaryProperties_AreReadOnly(string propertyName)
+    {
+        var property =
+            typeof(ABS.Domain.Entities.AccountProduct)
+                .GetProperty(propertyName);
+
+        Assert.NotNull(property);
+        Assert.False(property.CanWrite);
+    }
+
+    [Fact]
+    public void MonetaryProperties_UseApprovedTypes()
+    {
+        Type productType =
+            typeof(ABS.Domain.Entities.AccountProduct);
+
+        Assert.Equal(
+            typeof(ABS.Domain.Entities.Currency),
+            productType.GetProperty("Currency")!.PropertyType);
+
+        Assert.Equal(
+            typeof(long),
+            productType.GetProperty("CurrencyId")!.PropertyType);
+
+        Assert.Equal(
+            typeof(ABS.Domain.ValueObjects.Money),
+            productType.GetProperty(
+                "MinimumOpeningDepositAmount")!.PropertyType);
+
+        Assert.Equal(
+            typeof(ABS.Domain.ValueObjects.Money),
+            productType.GetProperty(
+                "MinimumBalanceAmount")!.PropertyType);
+    }
+
+    [Fact]
+    public void MonetaryProperties_HaveNoIndependentPrimitiveStorage()
+    {
+        var fields =
+            typeof(ABS.Domain.Entities.AccountProduct)
+                .GetFields(
+                    System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.Public |
+                    System.Reflection.BindingFlags.NonPublic);
+
+        Assert.DoesNotContain(
+            fields,
+            field => field.FieldType == typeof(decimal));
+
+        Assert.DoesNotContain(
+            fields,
+            field => field.Name ==
+                "<CurrencyCode>k__BackingField");
+
+        Assert.DoesNotContain(
+            fields,
+            field => field.Name ==
+                "<CurrencyId>k__BackingField");
+    }
+
+    [Fact]
+    public void Create_CurrencyReferenceMetadataIsIndependentOfProductTimestamp()
+    {
+        var first = CreateProduct();
+
+        var second =
+            ABS.Domain.Entities.AccountProduct.Create(
+                accountTypeId:
+                    ABS.Domain.Constants.AccountTypeConstants.CheckingId,
+                productCode: "SECOND_PRODUCT",
+                description: "Second monetary test product",
+                currencyCode: "USD",
+                timestamp: MonetaryTimestamp.AddDays(30));
+
+        Assert.NotEqual(first.CreatedAt, second.CreatedAt);
+
+        Assert.Equal(
+            first.Currency.CreatedAt,
+            second.Currency.CreatedAt);
+
+        Assert.True(
+            first.Currency.HasSameDefinition(second.Currency));
+    }
+}

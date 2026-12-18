@@ -6,6 +6,14 @@ public sealed class BankConfiguration
 {
     public long BankConfigurationId { get; private set; }
 
+    public Currency BaseCurrency { get; }
+
+    public long BaseCurrencyId => BaseCurrency.CurrencyId;
+
+    public string BaseCurrencyCode => BaseCurrency.CurrencyCode;
+
+    public IReadOnlyList<Currency> EnabledCurrencies { get; }
+
     public int DefaultMaxJointOwners { get; private set; }
 
     public int DefaultMaxCoBorrowers { get; private set; }
@@ -34,7 +42,9 @@ public sealed class BankConfiguration
         bool defaultRequireDormancyReactivation,
         DateTimeOffset effectiveFrom,
         DateTimeOffset createdAt,
-        DateTimeOffset updatedAt)
+        DateTimeOffset updatedAt,
+        Currency baseCurrency,
+        IReadOnlyList<Currency> enabledCurrencies)
     {
         if (bankConfigurationId !=
             BankConfigurationConstants.SingletonId)
@@ -54,7 +64,16 @@ public sealed class BankConfiguration
             createdAt,
             updatedAt);
 
+        IReadOnlyList<Currency> currencySnapshot =
+            ValidateAndSnapshotCurrencies(
+                baseCurrency,
+                enabledCurrencies);
+
         BankConfigurationId = bankConfigurationId;
+
+        BaseCurrency = baseCurrency;
+        EnabledCurrencies = currencySnapshot;
+
         DefaultMaxJointOwners = defaultMaxJointOwners;
         DefaultMaxCoBorrowers = defaultMaxCoBorrowers;
         DefaultDormancyEnabled = defaultDormancyEnabled;
@@ -88,6 +107,8 @@ public sealed class BankConfiguration
                 timestamp,
                 nameof(timestamp));
 
+        Currency usd = Currency.CreateUsd(utcTimestamp);
+
         return new BankConfiguration(
             BankConfigurationConstants.SingletonId,
             defaultMaxJointOwners,
@@ -98,7 +119,9 @@ public sealed class BankConfiguration
             defaultRequireDormancyReactivation,
             utcTimestamp,
             utcTimestamp,
-            utcTimestamp);
+            utcTimestamp,
+            usd,
+            new[] { usd });
     }
 
     public static BankConfiguration Reconstitute(
@@ -111,7 +134,9 @@ public sealed class BankConfiguration
         bool defaultRequireDormancyReactivation,
         DateTimeOffset effectiveFrom,
         DateTimeOffset createdAt,
-        DateTimeOffset updatedAt)
+        DateTimeOffset updatedAt,
+        Currency baseCurrency,
+        IReadOnlyList<Currency> enabledCurrencies)
     {
         DateTimeOffset utcEffectiveFrom =
             NormalizeTimestamp(
@@ -138,7 +163,89 @@ public sealed class BankConfiguration
             defaultRequireDormancyReactivation,
             utcEffectiveFrom,
             utcCreatedAt,
-            utcUpdatedAt);
+            utcUpdatedAt,
+            baseCurrency,
+            enabledCurrencies);
+    }
+
+    public bool IsCurrencyEnabled(Currency currency)
+    {
+        ArgumentNullException.ThrowIfNull(currency);
+
+        if (!currency.IsSupported || !currency.IsActive)
+        {
+            return false;
+        }
+
+        return EnabledCurrencies.Any(
+            enabledCurrency =>
+                enabledCurrency.HasSameDefinition(currency));
+    }
+
+    private static IReadOnlyList<Currency>
+        ValidateAndSnapshotCurrencies(
+            Currency baseCurrency,
+            IReadOnlyList<Currency> enabledCurrencies)
+    {
+        ArgumentNullException.ThrowIfNull(baseCurrency);
+        ArgumentNullException.ThrowIfNull(enabledCurrencies);
+
+        if (!baseCurrency.IsSupported || !baseCurrency.IsActive)
+        {
+            throw new ArgumentException(
+                "Base currency must be supported and active.",
+                nameof(baseCurrency));
+        }
+
+        Currency[] snapshot = enabledCurrencies.ToArray();
+
+        if (snapshot.Length == 0)
+        {
+            throw new ArgumentException(
+                "At least one currency must be enabled.",
+                nameof(enabledCurrencies));
+        }
+
+        var currencyIds = new HashSet<long>();
+
+        var currencyCodes =
+            new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (Currency currency in snapshot)
+        {
+            if (currency is null)
+            {
+                throw new ArgumentException(
+                    "Enabled currencies cannot contain null entries.",
+                    nameof(enabledCurrencies));
+            }
+
+            if (!currency.IsSupported || !currency.IsActive)
+            {
+                throw new ArgumentException(
+                    "Enabled currencies must be supported and active.",
+                    nameof(enabledCurrencies));
+            }
+
+            if (!currencyIds.Add(currency.CurrencyId) ||
+                !currencyCodes.Add(currency.CurrencyCode))
+            {
+                throw new ArgumentException(
+                    "Enabled currencies cannot contain duplicate or conflicting identities.",
+                    nameof(enabledCurrencies));
+            }
+        }
+
+        if (!snapshot.Any(
+                currency =>
+                    currency.HasSameDefinition(baseCurrency)))
+        {
+            throw new ArgumentException(
+                "Base currency must be enabled.",
+                nameof(baseCurrency));
+        }
+
+        return Array.AsReadOnly(snapshot);
     }
 
     private static void ValidateConfigurationValues(

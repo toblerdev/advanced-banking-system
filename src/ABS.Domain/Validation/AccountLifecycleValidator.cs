@@ -77,6 +77,13 @@ internal static class AccountLifecycleValidator
             relationshipSnapshot,
             roleItems);
 
+        if (!bankConfiguration.IsCurrencyEnabled(
+                account.Currency))
+        {
+            throw new InvalidOperationException(
+                "Account currency is not enabled for account opening.");
+        }
+
         ValidateOpeningFunding(
             account,
             fundingEvidence,
@@ -339,13 +346,22 @@ internal static class AccountLifecycleValidator
                 "Complete and verified financial clearance is required.");
         }
 
-        if (financialClearance.LedgerBalance != account.Balance)
+        if (!account.Currency.HasSameDefinition(
+                financialClearance.Currency))
+        {
+            throw new InvalidOperationException(
+                "Financial clearance currency does not match the account currency.");
+        }
+
+        if (!financialClearance.LedgerBalanceAmount.Equals(
+                account.CurrentBalance))
         {
             throw new InvalidOperationException(
                 "Verified financial clearance balance does not match the account ledger balance.");
         }
 
-        if (account.Balance != 0.00m)
+        if (!account.CurrentBalance.Equals(
+                Money.Zero(account.Currency)))
         {
             throw new InvalidOperationException(
                 "Account termination requires an exact zero ledger balance.");
@@ -452,13 +468,19 @@ internal static class AccountLifecycleValidator
                 "Account type is not supported for lifecycle management.");
         }
 
-        if (!string.Equals(
-                account.CurrencyCode,
-                AccountProductConstants.SupportedCurrencyCode,
-                StringComparison.Ordinal))
+        if (!account.Currency.IsSupported)
         {
             throw new InvalidOperationException(
                 "Account currency is not supported for lifecycle management.");
+        }
+
+        if (!account.Currency.HasSameDefinition(
+                account.Product.Currency) ||
+            !account.Currency.HasSameDefinition(
+                account.CurrentBalance.Currency))
+        {
+            throw new InvalidOperationException(
+                "Account currency definition is inconsistent with the assigned product or current balance.");
         }
 
         if (!AccountLifecycleTransitionPolicy.IsPermitted(
@@ -668,15 +690,24 @@ internal static class AccountLifecycleValidator
                 "Complete and verified opening funding evidence is required.");
         }
 
-        if (fundingEvidence.QualifyingOpeningFunding <
-            account.Product.MinimumOpeningDeposit)
+        if (!account.Currency.HasSameDefinition(
+                fundingEvidence.Currency))
+        {
+            throw new InvalidOperationException(
+                "Opening funding evidence currency does not match the account currency.");
+        }
+
+        if (fundingEvidence.QualifyingOpeningFundingAmount
+                .CompareTo(
+                    account.Product.MinimumOpeningDepositAmount) < 0)
         {
             throw new InvalidOperationException(
                 "Qualifying opening funding does not satisfy the minimum opening deposit.");
         }
 
-        if (fundingEvidence.ResultingLedgerBalance <
-            account.Product.MinimumBalance)
+        if (fundingEvidence.ResultingLedgerBalanceAmount
+                .CompareTo(
+                    account.Product.MinimumBalanceAmount) < 0)
         {
             throw new InvalidOperationException(
                 "Resulting opening ledger balance does not satisfy the minimum balance.");

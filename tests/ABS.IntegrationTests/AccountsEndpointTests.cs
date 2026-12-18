@@ -453,3 +453,194 @@ public class AccountEndpointTests
         }
     }
 }
+
+public sealed class AccountEndpointMonetaryTests
+    : IClassFixture<WebApplicationFactory<Program>>
+{
+    private readonly WebApplicationFactory<Program> _factory;
+
+    public AccountEndpointMonetaryTests(
+        WebApplicationFactory<Program> factory)
+    {
+        _factory = factory;
+    }
+
+    public static TheoryData<decimal> ExactBalances =>
+        new()
+        {
+            0.00m,
+            0.01m,
+            0.10m,
+            0.30m,
+            102.48m,
+            2500.01m,
+            2500.33m,
+            999_999_999_999_999.99m
+        };
+
+    private static BankAccount CreateAccount(decimal balance)
+    {
+        var repository =
+            new ABS.Infrastructure.Repositories
+                .InMemoryAccountRepository();
+
+        var seededAccount =
+            repository.GetAccountById(1001L)
+            ?? throw new InvalidOperationException(
+                "Expected seeded account was not found.");
+
+        return BankAccount.Reconstitute(
+            accountId: seededAccount.AccountId,
+            accountNumber: seededAccount.AccountNumber,
+            product: seededAccount.Product,
+            status: AccountStatus.Open,
+            balance: balance,
+            statusEffectiveFrom:
+                seededAccount.StatusEffectiveFrom,
+            productEffectiveFrom:
+                seededAccount.ProductEffectiveFrom,
+            createdAt: seededAccount.CreatedAt,
+            updatedAt: seededAccount.UpdatedAt);
+    }
+
+    private WebApplicationFactory<Program> CreateFactory(
+        decimal balance)
+    {
+        var account = CreateAccount(balance);
+
+        return _factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IAccountRepository>();
+
+                services.AddSingleton<IAccountRepository>(
+                    new MonetaryTestRepository(account));
+            });
+        });
+    }
+
+    [Theory]
+    [MemberData(nameof(ExactBalances))]
+    public async Task GetAccountById_PreservesExactBalance(
+        decimal expectedBalance)
+    {
+        using var factory = CreateFactory(expectedBalance);
+
+        using var client = factory.CreateClient(
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false
+            });
+
+        using var response =
+            await client.GetAsync("/api/accounts/1001");
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            response.StatusCode);
+
+        using var document = JsonDocument.Parse(
+            await response.Content.ReadAsStringAsync());
+
+        var result = document.RootElement;
+        var balance = result.GetProperty("balance");
+
+        Assert.Equal(JsonValueKind.Number, balance.ValueKind);
+
+        Assert.Equal(
+            expectedBalance,
+            balance.GetDecimal());
+
+        Assert.Equal(
+            1001L,
+            result.GetProperty("accountId").GetInt64());
+
+        Assert.Equal(
+            "Checking",
+            result.GetProperty("accountType").GetString());
+
+        Assert.Equal(
+            3,
+            result.EnumerateObject().Count());
+    }
+
+    [Theory]
+    [MemberData(nameof(ExactBalances))]
+    public async Task GetTotalBalance_PreservesExactTotal(
+        decimal expectedBalance)
+    {
+        using var factory = CreateFactory(expectedBalance);
+
+        using var client = factory.CreateClient(
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false
+            });
+
+        using var response = await client.GetAsync(
+            "/api/accounts/total-balance?accountType=Checking");
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            response.StatusCode);
+
+        using var document = JsonDocument.Parse(
+            await response.Content.ReadAsStringAsync());
+
+        var result = document.RootElement;
+        var total = result.GetProperty("totalBalance");
+
+        Assert.Equal(JsonValueKind.Number, total.ValueKind);
+
+        Assert.Equal(
+            expectedBalance,
+            total.GetDecimal());
+
+        Assert.Equal(
+            "Checking",
+            result.GetProperty("accountType").GetString());
+
+        Assert.Equal(
+            2,
+            result.EnumerateObject().Count());
+    }
+
+    private sealed class MonetaryTestRepository
+        : IAccountRepository
+    {
+        private readonly BankAccount _account;
+
+        public MonetaryTestRepository(BankAccount account)
+        {
+            _account = account;
+        }
+
+        public IReadOnlyList<BankAccount> GetAllAccounts()
+        {
+            return new[] { _account };
+        }
+
+        public BankAccount? GetAccountById(long accountId)
+        {
+            return _account.AccountId == accountId
+                ? _account
+                : null;
+        }
+
+        public decimal GetTotalBalanceByAccountType(
+            string accountType)
+        {
+            var balances = GetAllAccounts()
+                .Where(account =>
+                    account.AccountType == accountType)
+                .Select(account => account.CurrentBalance);
+
+            return ABS.Domain.Services.MonetaryAggregation
+                .Sum(balances, _account.Currency)
+                .ToDecimal();
+        }
+    }
+}

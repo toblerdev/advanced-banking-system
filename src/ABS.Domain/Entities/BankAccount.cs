@@ -26,7 +26,11 @@ public sealed class BankAccount
             "Unsupported account type.")
     };
 
-    public string CurrencyCode => Product.CurrencyCode;
+    public Currency Currency { get; }
+
+    public long CurrencyId => Currency.CurrencyId;
+
+    public string CurrencyCode => Currency.CurrencyCode;
 
     // Account status and balance
 
@@ -34,7 +38,9 @@ public sealed class BankAccount
 
     public long AccountStatusId => Status.AccountStatusId;
 
-    public decimal Balance { get; private set; }
+    public Money CurrentBalance { get; private set; }
+
+    public decimal Balance => CurrentBalance.Amount;
 
     // Lifecycle and auditing
 
@@ -48,17 +54,35 @@ public sealed class BankAccount
         string accountNumber,
         AccountProduct product,
         AccountStatus status,
-        decimal balance,
+        Money currentBalance,
         DateTimeOffset statusEffectiveFrom,
         DateTimeOffset productEffectiveFrom,
         DateTimeOffset createdAt,
         DateTimeOffset updatedAt)
     {
+        ArgumentNullException.ThrowIfNull(currentBalance);
+
+        if (!product.Currency.HasSameDefinition(
+                currentBalance.Currency))
+        {
+            throw new ArgumentException(
+                "Account balance currency must match the product currency.",
+                nameof(currentBalance));
+        }
+
+        if (currentBalance.Amount < MoneyConstants.ZeroAmount)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(currentBalance),
+                "Account balance cannot be negative.");
+        }
+
         AccountId = accountId;
         AccountNumber = accountNumber;
         Product = product;
+        Currency = product.Currency;
         Status = status;
-        Balance = balance;
+        CurrentBalance = currentBalance;
 
         StatusEffectiveFrom = statusEffectiveFrom;
         ProductEffectiveFrom = productEffectiveFrom;
@@ -98,7 +122,7 @@ public sealed class BankAccount
             validatedAccountNumber,
             product,
             AccountStatus.Pending,
-            0.00m,
+            Money.Zero(product.Currency),
             utcTimestamp,
             utcTimestamp,
             utcTimestamp,
@@ -173,12 +197,16 @@ public sealed class BankAccount
                 "Product effective date must fall within the account lifecycle.");
         }
 
+        Money currentBalance = CreateValidatedBalance(
+            balance,
+            product.Currency);
+
         return new BankAccount(
             accountId,
             validatedAccountNumber,
             product,
             status,
-            balance,
+            currentBalance,
             utcStatusEffectiveFrom,
             utcProductEffectiveFrom,
             utcCreatedAt,
@@ -365,10 +393,37 @@ public sealed class BankAccount
                 $"Deposit restriction evaluation failed: {restrictionResult.Status}.");
         }
 
-        decimal newBalance = Balance + amount;
+        Money depositAmount = Money.Create(
+            amount,
+            Currency);
 
-        Balance = newBalance;
+        Money proposedBalance = CurrentBalance.Add(
+            depositAmount);
+
+        CurrentBalance = proposedBalance;
         UpdatedAt = utcTimestamp;
+    }
+
+    private static Money CreateValidatedBalance(
+        decimal balance,
+        Currency currency)
+    {
+        try
+        {
+            return Money.Create(balance, currency);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(balance),
+                "Account balance exceeds monetary storage capacity.");
+        }
+        catch (ArgumentException)
+        {
+            throw new ArgumentException(
+                "Account balance does not conform to currency precision.",
+                nameof(balance));
+        }
     }
 
     private static string ValidateAccountNumber(

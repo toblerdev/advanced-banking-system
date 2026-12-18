@@ -294,6 +294,8 @@ public sealed class BankConfigurationValidationTests
                 defaultRequireDormancyReactivation,
             effectiveFrom: effectiveFrom ?? Timestamp,
             createdAt: createdAt ?? Timestamp,
-            updatedAt: updatedAt ?? Timestamp);
+            updatedAt: updatedAt ?? Timestamp,
+            baseCurrency: Currency.CreateUsd(Timestamp),
+            enabledCurrencies: new[] { Currency.CreateUsd(Timestamp) });
     }
 }

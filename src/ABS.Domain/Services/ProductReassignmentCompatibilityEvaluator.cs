@@ -105,10 +105,13 @@ public static class ProductReassignmentCompatibilityEvaluator
                 .AccountTypeMismatch;
         }
 
-        if (!string.Equals(
-                currentProduct.CurrencyCode,
-                destinationProduct.CurrencyCode,
-                StringComparison.Ordinal))
+        // The account's assigned currency is authoritative.
+        // Both products must use a compatible currency definition.
+
+        if (!account.Currency.HasSameDefinition(
+                currentProduct.Currency) ||
+            !account.Currency.HasSameDefinition(
+                destinationProduct.Currency))
         {
             return ProductReassignmentCompatibilityResult
                 .CurrencyMismatch;
@@ -120,7 +123,11 @@ public static class ProductReassignmentCompatibilityEvaluator
                 .IndividualCustomersNotAllowed;
         }
 
-        if (account.Balance < destinationProduct.MinimumBalance)
+        // Compare validated monetary values without rounding
+        // or implicit currency conversion.
+
+        if (account.CurrentBalance.CompareTo(
+                destinationProduct.MinimumBalanceAmount) < 0)
         {
             return ProductReassignmentCompatibilityResult
                 .InsufficientMinimumBalance;

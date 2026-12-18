@@ -1,6 +1,7 @@
 using ABS.Application.Interfaces;
 using ABS.Domain.Constants;
 using ABS.Domain.Entities;
+using ABS.Domain.Services;
 
 namespace ABS.Infrastructure.Repositories;
 
@@ -8,10 +9,16 @@ public class InMemoryAccountRepository : IAccountRepository
 {
     private readonly List<BankAccount> _accounts = new();
 
+    private readonly Currency _aggregationCurrency;
+
     public InMemoryAccountRepository()
     {
         DateTimeOffset timestamp =
             new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        // The initial ABS release supports USD aggregation only.
+        // Use an explicit currency even when no accounts match.
+        _aggregationCurrency = Currency.CreateUsd(timestamp);
 
         AccountProduct checkingProduct = CreateSeedProduct(
             accountProductId: 101L,
@@ -66,9 +73,19 @@ public class InMemoryAccountRepository : IAccountRepository
     public decimal GetTotalBalanceByAccountType(
         string accountType)
     {
-        return _accounts
+        var balances = _accounts
             .Where(account => account.AccountType == accountType)
-            .Sum(account => account.Balance);
+            .Select(account => account.CurrentBalance);
+
+        // Aggregate exact monetary values in an explicit currency.
+        // Incompatible currencies must never be combined.
+        var total = MonetaryAggregation.Sum(
+            balances,
+            _aggregationCurrency);
+
+        // Preserve the existing repository contract until ABS-103.
+        // Conversion must be exact or fail explicitly.
+        return total.ToDecimal();
     }
 
     private static AccountProduct CreateSeedProduct(

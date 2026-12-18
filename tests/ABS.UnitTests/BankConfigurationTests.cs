@@ -313,3 +313,441 @@ public sealed class BankConfigurationTests
         Assert.Equal(TimeSpan.Zero, configuration.UpdatedAt.Offset);
     }
 }
+
+public sealed class BankConfigurationCurrencyTests
+{
+    private static readonly DateTimeOffset CurrencyTimestamp =
+        new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void Create_InitializesUsdAsBaseCurrency()
+    {
+        var configuration =
+            BankConfiguration.Create(CurrencyTimestamp);
+
+        Assert.Equal(1L, configuration.BaseCurrencyId);
+        Assert.Equal("USD", configuration.BaseCurrencyCode);
+        Assert.Equal("840",
+            configuration.BaseCurrency.CurrencyNumericCode);
+        Assert.Equal(2,
+            configuration.BaseCurrency.MinorUnitDigits);
+        Assert.True(configuration.BaseCurrency.IsSupported);
+        Assert.True(configuration.BaseCurrency.IsActive);
+    }
+
+    [Fact]
+    public void Create_EnablesExactlyOneCurrency()
+    {
+        var configuration =
+            BankConfiguration.Create(CurrencyTimestamp);
+
+        Currency enabled =
+            Assert.Single(configuration.EnabledCurrencies);
+
+        Assert.True(
+            configuration.BaseCurrency.HasSameDefinition(enabled));
+    }
+
+    [Fact]
+    public void Create_BaseCurrencyIsEnabled()
+    {
+        var configuration =
+            BankConfiguration.Create(CurrencyTimestamp);
+
+        Assert.True(
+            configuration.IsCurrencyEnabled(
+                configuration.BaseCurrency));
+    }
+
+    [Theory]
+    [InlineData("EUR")]
+    [InlineData("JPY")]
+    [InlineData("KWD")]
+    public void Create_DoesNotEnableUnsupportedCurrencies(
+        string currencyCode)
+    {
+        var configuration =
+            BankConfiguration.Create(CurrencyTimestamp);
+
+        var currency =
+            Currency.Resolve(currencyCode, CurrencyTimestamp);
+
+        Assert.False(configuration.IsCurrencyEnabled(currency));
+    }
+
+    [Theory]
+    [InlineData(-365)]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(365)]
+    public void IsCurrencyEnabled_AcceptsEquivalentDefinitions(
+        int dayOffset)
+    {
+        var configuration =
+            BankConfiguration.Create(CurrencyTimestamp);
+
+        var equivalentCurrency =
+            Currency.CreateUsd(
+                CurrencyTimestamp.AddDays(dayOffset));
+
+        Assert.True(
+            configuration.IsCurrencyEnabled(equivalentCurrency));
+    }
+
+    [Fact]
+    public void IsCurrencyEnabled_RejectsNullCurrency()
+    {
+        var configuration =
+            BankConfiguration.Create(CurrencyTimestamp);
+
+        var exception =
+            Assert.Throws<ArgumentNullException>(
+                () => configuration.IsCurrencyEnabled(null!));
+
+        Assert.Equal("currency", exception.ParamName);
+    }
+
+    [Fact]
+    public void Reconstitute_PreservesExplicitBaseCurrency()
+    {
+        var usd = Currency.CreateUsd(
+            CurrencyTimestamp.AddDays(-30));
+
+        var configuration =
+            Restore(usd, new[] { usd });
+
+        Assert.Same(usd, configuration.BaseCurrency);
+        Assert.Equal(1L, configuration.BaseCurrencyId);
+        Assert.Equal("USD", configuration.BaseCurrencyCode);
+        Assert.Equal(
+            CurrencyTimestamp.AddDays(-30),
+            configuration.BaseCurrency.CreatedAt);
+    }
+
+    [Fact]
+    public void Reconstitute_AcceptsEquivalentEnabledDefinition()
+    {
+        var baseCurrency =
+            Currency.CreateUsd(CurrencyTimestamp);
+
+        var enabledCurrency =
+            Currency.CreateUsd(
+                CurrencyTimestamp.AddDays(-1));
+
+        var configuration =
+            Restore(baseCurrency, new[] { enabledCurrency });
+
+        Assert.Same(baseCurrency, configuration.BaseCurrency);
+
+        Assert.Same(
+            enabledCurrency,
+            Assert.Single(configuration.EnabledCurrencies));
+
+        Assert.True(
+            configuration.IsCurrencyEnabled(baseCurrency));
+    }
+
+    [Fact]
+    public void Reconstitute_CreatesDefensiveArraySnapshot()
+    {
+        var usd = Currency.CreateUsd(CurrencyTimestamp);
+
+        Currency[] source = { usd };
+
+        var configuration = Restore(usd, source);
+
+        source[0] =
+            Currency.Resolve("EUR", CurrencyTimestamp);
+
+        Assert.Same(
+            usd,
+            Assert.Single(configuration.EnabledCurrencies));
+
+        Assert.True(configuration.IsCurrencyEnabled(usd));
+    }
+
+    [Fact]
+    public void Reconstitute_CreatesDefensiveListSnapshot()
+    {
+        var usd = Currency.CreateUsd(CurrencyTimestamp);
+
+        var source = new List<Currency> { usd };
+
+        var configuration = Restore(usd, source);
+
+        source.Clear();
+
+        source.Add(
+            Currency.Resolve("JPY", CurrencyTimestamp));
+
+        Assert.Same(
+            usd,
+            Assert.Single(configuration.EnabledCurrencies));
+    }
+
+    [Fact]
+    public void EnabledCurrencies_RejectsCollectionMutation()
+    {
+        var configuration =
+            BankConfiguration.Create(CurrencyTimestamp);
+
+        var collection =
+            Assert.IsAssignableFrom<IList<Currency>>(
+                configuration.EnabledCurrencies);
+
+        var usd = configuration.BaseCurrency;
+
+        Assert.True(collection.IsReadOnly);
+
+        Assert.Throws<NotSupportedException>(
+            () => collection.Add(usd));
+
+        Assert.Throws<NotSupportedException>(
+            () => collection.RemoveAt(0));
+
+        Assert.Throws<NotSupportedException>(
+            () => collection.Clear());
+
+        Assert.Throws<NotSupportedException>(
+            () => { collection[0] = usd; });
+
+        Assert.Same(
+            usd,
+            Assert.Single(configuration.EnabledCurrencies));
+    }
+
+    [Fact]
+    public void Create_ProducesIndependentCurrencyCollections()
+    {
+        var first =
+            BankConfiguration.Create(CurrencyTimestamp);
+
+        var second =
+            BankConfiguration.Create(CurrencyTimestamp);
+
+        Assert.NotSame(
+            first.EnabledCurrencies,
+            second.EnabledCurrencies);
+
+        Assert.True(
+            first.BaseCurrency.HasSameDefinition(
+                second.BaseCurrency));
+    }
+
+    [Fact]
+    public void Reconstitute_RejectsNullBaseCurrency()
+    {
+        var usd = Currency.CreateUsd(CurrencyTimestamp);
+
+        var exception =
+            Assert.Throws<ArgumentNullException>(
+                () => Restore(null!, new[] { usd }));
+
+        Assert.Equal("baseCurrency", exception.ParamName);
+    }
+
+    [Fact]
+    public void Reconstitute_RejectsNullEnabledCollection()
+    {
+        var usd = Currency.CreateUsd(CurrencyTimestamp);
+
+        var exception =
+            Assert.Throws<ArgumentNullException>(
+                () => Restore(usd, null!));
+
+        Assert.Equal("enabledCurrencies", exception.ParamName);
+    }
+
+    [Fact]
+    public void Reconstitute_RejectsEmptyEnabledCollection()
+    {
+        var usd = Currency.CreateUsd(CurrencyTimestamp);
+
+        var exception =
+            Assert.Throws<ArgumentException>(
+                () => Restore(usd, Array.Empty<Currency>()));
+
+        Assert.Equal("enabledCurrencies", exception.ParamName);
+    }
+
+    [Fact]
+    public void Reconstitute_RejectsNullCurrencyEntry()
+    {
+        var usd = Currency.CreateUsd(CurrencyTimestamp);
+
+        var exception =
+            Assert.Throws<ArgumentException>(
+                () => Restore(
+                    usd,
+                    new Currency[] { usd, null! }));
+
+        Assert.Equal("enabledCurrencies", exception.ParamName);
+    }
+
+    [Theory]
+    [InlineData("EUR")]
+    [InlineData("JPY")]
+    [InlineData("KWD")]
+    public void Reconstitute_RejectsUnsupportedBaseCurrency(
+        string currencyCode)
+    {
+        var currency =
+            Currency.Resolve(currencyCode, CurrencyTimestamp);
+
+        var exception =
+            Assert.Throws<ArgumentException>(
+                () => Restore(currency, new[] { currency }));
+
+        Assert.Equal("baseCurrency", exception.ParamName);
+    }
+
+    [Theory]
+    [InlineData("EUR")]
+    [InlineData("JPY")]
+    [InlineData("KWD")]
+    public void Reconstitute_RejectsUnsupportedEnabledCurrency(
+        string currencyCode)
+    {
+        var usd = Currency.CreateUsd(CurrencyTimestamp);
+
+        var unsupported =
+            Currency.Resolve(currencyCode, CurrencyTimestamp);
+
+        var exception =
+            Assert.Throws<ArgumentException>(
+                () => Restore(
+                    usd,
+                    new[] { usd, unsupported }));
+
+        Assert.Equal("enabledCurrencies", exception.ParamName);
+    }
+
+    [Fact]
+    public void Reconstitute_RejectsDuplicateCurrencyReference()
+    {
+        var usd = Currency.CreateUsd(CurrencyTimestamp);
+
+        var exception =
+            Assert.Throws<ArgumentException>(
+                () => Restore(usd, new[] { usd, usd }));
+
+        Assert.Equal("enabledCurrencies", exception.ParamName);
+    }
+
+    [Fact]
+    public void Reconstitute_RejectsDuplicateCurrencyDefinition()
+    {
+        var usd = Currency.CreateUsd(CurrencyTimestamp);
+
+        var duplicate =
+            Currency.CreateUsd(
+                CurrencyTimestamp.AddDays(1));
+
+        var exception =
+            Assert.Throws<ArgumentException>(
+                () => Restore(
+                    usd,
+                    new[] { usd, duplicate }));
+
+        Assert.Equal("enabledCurrencies", exception.ParamName);
+    }
+
+    [Fact]
+    public void Reconstitute_PreservesExistingConfigurationSettings()
+    {
+        var usd = Currency.CreateUsd(CurrencyTimestamp);
+
+        var configuration =
+            Restore(usd, new[] { usd });
+
+        Assert.Equal(1L, configuration.BankConfigurationId);
+        Assert.Equal(4, configuration.DefaultMaxJointOwners);
+        Assert.Equal(2, configuration.DefaultMaxCoBorrowers);
+        Assert.True(configuration.DefaultDormancyEnabled);
+        Assert.Equal(
+            180,
+            configuration.DefaultDormancyThresholdDays);
+        Assert.True(configuration.DefaultAllowDormantDeposits);
+        Assert.False(
+            configuration.DefaultRequireDormancyReactivation);
+    }
+
+    [Fact]
+    public void Reconstitute_PreservesConfigurationChronology()
+    {
+        var usd = Currency.CreateUsd(CurrencyTimestamp);
+
+        var configuration =
+            Restore(usd, new[] { usd });
+
+        Assert.Equal(
+            CurrencyTimestamp,
+            configuration.CreatedAt);
+
+        Assert.Equal(
+            CurrencyTimestamp.AddDays(1),
+            configuration.EffectiveFrom);
+
+        Assert.Equal(
+            CurrencyTimestamp.AddDays(2),
+            configuration.UpdatedAt);
+    }
+
+    [Fact]
+    public void Reconstitute_FailedValidationDoesNotModifyInput()
+    {
+        var usd = Currency.CreateUsd(CurrencyTimestamp);
+
+        var unsupported =
+            Currency.Resolve("EUR", CurrencyTimestamp);
+
+        var source = new List<Currency>
+        {
+            usd,
+            unsupported
+        };
+
+        Assert.Throws<ArgumentException>(
+            () => Restore(usd, source));
+
+        Assert.Equal(2, source.Count);
+        Assert.Same(usd, source[0]);
+        Assert.Same(unsupported, source[1]);
+    }
+
+    [Fact]
+    public void Reconstitute_CanRecoverAfterInvalidConfiguration()
+    {
+        var usd = Currency.CreateUsd(CurrencyTimestamp);
+
+        Assert.Throws<ArgumentException>(
+            () => Restore(usd, Array.Empty<Currency>()));
+
+        var configuration =
+            Restore(usd, new[] { usd });
+
+        Assert.True(configuration.IsCurrencyEnabled(usd));
+
+        Assert.Single(configuration.EnabledCurrencies);
+    }
+
+    private static BankConfiguration Restore(
+        Currency baseCurrency,
+        IReadOnlyList<Currency> enabledCurrencies)
+    {
+        return BankConfiguration.Reconstitute(
+            bankConfigurationId: 1L,
+            defaultMaxJointOwners: 4,
+            defaultMaxCoBorrowers: 2,
+            defaultDormancyEnabled: true,
+            defaultDormancyThresholdDays: 180,
+            defaultAllowDormantDeposits: true,
+            defaultRequireDormancyReactivation: false,
+            effectiveFrom: CurrencyTimestamp.AddDays(1),
+            createdAt: CurrencyTimestamp,
+            updatedAt: CurrencyTimestamp.AddDays(2),
+            baseCurrency: baseCurrency,
+            enabledCurrencies: enabledCurrencies);
+    }
+}
