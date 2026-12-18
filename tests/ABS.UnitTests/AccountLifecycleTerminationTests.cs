@@ -737,6 +737,266 @@ public class AccountLifecycleTerminationTests
         };
     }
 
+
+    [Theory]
+    [InlineData(false, "EUR")]
+    [InlineData(false, "JPY")]
+    [InlineData(false, "KWD")]
+    [InlineData(true, "EUR")]
+    [InlineData(true, "JPY")]
+    [InlineData(true, "KWD")]
+    public void Terminate_RejectsIncompatibleClearanceCurrency(
+        bool cancel,
+        string currencyCode)
+    {
+        BankAccount account =
+            CreateTerminalCandidate(cancel);
+
+        Money zero = Money.Zero(
+            Currency.Resolve(
+                currencyCode,
+                AccountLifecycleTestData.Timestamp));
+
+        var financial = CreateMonetaryClearance(account, zero);
+
+        var before =
+            AccountLifecycleTestData.CaptureState(account);
+
+        Money originalBalance = account.CurrentBalance;
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => Terminate(account, financial: financial));
+
+        Assert.Equal(
+            "Financial clearance currency does not match the account currency.",
+            exception.Message);
+
+        Assert.Equal(
+            before,
+            AccountLifecycleTestData.CaptureState(account));
+
+        Assert.Same(originalBalance, account.CurrentBalance);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Terminate_AcceptsEquivalentUsdDefinitions(
+        bool cancel)
+    {
+        BankAccount account =
+            CreateTerminalCandidate(cancel);
+
+        Currency currency = Currency.CreateUsd(
+            AccountLifecycleTestData.EffectiveAt);
+
+        Money zero = Money.Zero(currency);
+
+        Money originalBalance = account.CurrentBalance;
+
+        Assert.NotSame(account.Currency, currency);
+
+        Assert.True(
+            account.Currency.HasSameDefinition(currency));
+
+        Terminate(
+            account,
+            financial: CreateMonetaryClearance(account, zero));
+
+        Assert.Equal(
+            cancel
+                ? AccountStatusConstants.CancelledId
+                : AccountStatusConstants.ClosedId,
+            account.AccountStatusId);
+
+        Assert.Same(originalBalance, account.CurrentBalance);
+    }
+
+    [Theory]
+    [InlineData(false, "0.01")]
+    [InlineData(false, "-0.01")]
+    [InlineData(true, "0.01")]
+    [InlineData(true, "-0.01")]
+    public void Terminate_RejectsMonetaryLedgerMismatch(
+        bool cancel,
+        string input)
+    {
+        decimal amount = decimal.Parse(
+            input,
+            System.Globalization.CultureInfo.InvariantCulture);
+
+        BankAccount account =
+            CreateTerminalCandidate(cancel);
+
+        Money originalBalance = account.CurrentBalance;
+
+        var financial = CreateMonetaryClearance(
+            account,
+            Money.Create(amount, account.Currency));
+
+        var before =
+            AccountLifecycleTestData.CaptureState(account);
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => Terminate(account, financial: financial));
+
+        Assert.Equal(
+            "Verified financial clearance balance does not match the account ledger balance.",
+            exception.Message);
+
+        Assert.Equal(
+            before,
+            AccountLifecycleTestData.CaptureState(account));
+
+        Assert.Same(originalBalance, account.CurrentBalance);
+    }
+
+    [Theory]
+    [InlineData(false, "0.01")]
+    [InlineData(false, "999999999999999.99")]
+    [InlineData(true, "0.01")]
+    [InlineData(true, "999999999999999.99")]
+    public void Terminate_RejectsMatchingNonzeroMonetaryBalance(
+        bool cancel,
+        string input)
+    {
+        decimal amount = decimal.Parse(
+            input,
+            System.Globalization.CultureInfo.InvariantCulture);
+
+        BankAccount account =
+            CreateTerminalCandidate(cancel, balance: amount);
+
+        Money originalBalance = account.CurrentBalance;
+
+        var financial = CreateMonetaryClearance(
+            account,
+            originalBalance);
+
+        var before =
+            AccountLifecycleTestData.CaptureState(account);
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => Terminate(account, financial: financial));
+
+        Assert.Equal(
+            "Account termination requires an exact zero ledger balance.",
+            exception.Message);
+
+        Assert.Equal(
+            before,
+            AccountLifecycleTestData.CaptureState(account));
+
+        Assert.Same(originalBalance, account.CurrentBalance);
+    }
+
+    [Theory]
+    [InlineData(false, "EUR")]
+    [InlineData(false, "JPY")]
+    [InlineData(false, "KWD")]
+    [InlineData(true, "EUR")]
+    [InlineData(true, "JPY")]
+    [InlineData(true, "KWD")]
+    public void Terminate_CanRecoverAfterCurrencyRejection(
+        bool cancel,
+        string currencyCode)
+    {
+        BankAccount account =
+            CreateTerminalCandidate(cancel);
+
+        Money originalBalance = account.CurrentBalance;
+
+        Money invalidZero = Money.Zero(
+            Currency.Resolve(
+                currencyCode,
+                AccountLifecycleTestData.Timestamp));
+
+        var financial = CreateMonetaryClearance(
+            account,
+            invalidZero);
+
+        AssertRejected<InvalidOperationException>(
+            account,
+            () => Terminate(account, financial: financial));
+
+        Assert.Same(originalBalance, account.CurrentBalance);
+
+        Terminate(account);
+
+        Assert.Equal(
+            cancel
+                ? AccountStatusConstants.CancelledId
+                : AccountStatusConstants.ClosedId,
+            account.AccountStatusId);
+
+        Assert.Same(originalBalance, account.CurrentBalance);
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false)]
+    public void Terminate_ValidatesEvidenceBeforeCurrency(
+        bool cancel,
+        bool complete,
+        bool verified)
+    {
+        BankAccount account =
+            CreateTerminalCandidate(cancel);
+
+        Money zero = Money.Zero(
+            Currency.Resolve(
+                "EUR",
+                AccountLifecycleTestData.Timestamp));
+
+        var financial = CreateMonetaryClearance(
+            account,
+            zero,
+            complete,
+            verified);
+
+        var before =
+            AccountLifecycleTestData.CaptureState(account);
+
+        Money originalBalance = account.CurrentBalance;
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => Terminate(account, financial: financial));
+
+        Assert.Equal(
+            "Complete and verified financial clearance is required.",
+            exception.Message);
+
+        Assert.Equal(
+            before,
+            AccountLifecycleTestData.CaptureState(account));
+
+        Assert.Same(originalBalance, account.CurrentBalance);
+    }
+
+    private static AccountClosureFinancialClearance
+        CreateMonetaryClearance(
+            BankAccount account,
+            Money balance,
+            bool complete = true,
+            bool verified = true)
+    {
+        return AccountClosureFinancialClearance.Create(
+            account.AccountId,
+            AccountLifecycleTestData.EffectiveAt,
+            balance,
+            false,
+            false,
+            false,
+            false,
+            true,
+            complete,
+            verified);
+    }
+
     private static BankAccount CreateTerminalCandidate(
         bool cancel,
         decimal balance = 0.00m)

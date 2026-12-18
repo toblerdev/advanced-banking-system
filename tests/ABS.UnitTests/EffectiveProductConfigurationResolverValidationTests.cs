@@ -269,7 +269,9 @@ public sealed class EffectiveProductConfigurationResolverValidationTests
                 defaultRequireDormancyReactivation: true,
                 effectiveFrom: timestamp,
                 createdAt: timestamp,
-                updatedAt: timestamp));
+                updatedAt: timestamp,
+                baseCurrency: Currency.CreateUsd(timestamp),
+                enabledCurrencies: new[] { Currency.CreateUsd(timestamp) }));
 
         Assert.Equal(
             "bankConfigurationId",

@@ -6,7 +6,8 @@ public static class AccountProductConstants
 
     public const int DescriptionMaxLength = 255;
 
-    public const string SupportedCurrencyCode = "USD";
+    public const string SupportedCurrencyCode =
+        CurrencyConstants.UsdCode;
 
     public const long UnassignedAccountProductId = 0L;
 }

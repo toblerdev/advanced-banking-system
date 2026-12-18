@@ -22,6 +22,11 @@ public sealed class BankConfigurationAggregateIntegrityTests
             new Dictionary<string, Type>
             {
                 ["BankConfigurationId"] = typeof(long),
+                ["BaseCurrency"] = typeof(Currency),
+                ["BaseCurrencyId"] = typeof(long),
+                ["BaseCurrencyCode"] = typeof(string),
+                ["EnabledCurrencies"] =
+                    typeof(IReadOnlyList<Currency>),
                 ["DefaultMaxJointOwners"] = typeof(int),
                 ["DefaultMaxCoBorrowers"] = typeof(int),
                 ["DefaultDormancyEnabled"] = typeof(bool),
@@ -58,7 +63,7 @@ public sealed class BankConfigurationAggregateIntegrityTests
     }
 
     [Fact]
-    public void BankConfiguration_PropertiesHavePublicGettersAndPrivateSetters()
+    public void BankConfiguration_PropertiesHaveApprovedAccessorVisibility()
     {
         PropertyInfo[] properties =
             EntityType.GetProperties(
@@ -79,8 +84,20 @@ public sealed class BankConfigurationAggregateIntegrityTests
                 Assert.NotNull(getter);
                 Assert.True(getter.IsPublic);
 
-                Assert.NotNull(setter);
-                Assert.True(setter.IsPrivate);
+                if (property.Name is
+                    "BaseCurrency" or
+                    "BaseCurrencyId" or
+                    "BaseCurrencyCode" or
+                    "EnabledCurrencies")
+                {
+                    Assert.Null(setter);
+                    Assert.False(property.CanWrite);
+                }
+                else
+                {
+                    Assert.NotNull(setter);
+                    Assert.True(setter.IsPrivate);
+                }
             });
     }
 
@@ -203,7 +220,7 @@ public sealed class BankConfigurationAggregateIntegrityTests
     }
 
     [Fact]
-    public void BankConfiguration_HasNoPublicMutationMethods()
+    public void BankConfiguration_HasOnlyApprovedPublicInstanceMethods()
     {
         MethodInfo[] methods =
             EntityType.GetMethods(
@@ -211,9 +228,23 @@ public sealed class BankConfigurationAggregateIntegrityTests
                 BindingFlags.Instance |
                 BindingFlags.DeclaredOnly);
 
-        Assert.DoesNotContain(
+        MethodInfo method = Assert.Single(
             methods,
-            method => !method.IsSpecialName);
+            candidate => !candidate.IsSpecialName);
+
+        Assert.Equal("IsCurrencyEnabled", method.Name);
+        Assert.Equal(typeof(bool), method.ReturnType);
+        Assert.False(method.IsGenericMethod);
+
+        ParameterInfo parameter =
+            Assert.Single(method.GetParameters());
+
+        Assert.Equal("currency", parameter.Name);
+        Assert.Equal(typeof(Currency), parameter.ParameterType);
+        Assert.False(parameter.IsOptional);
+        Assert.False(parameter.HasDefaultValue);
+        Assert.False(parameter.IsOut);
+        Assert.False(parameter.ParameterType.IsByRef);
     }
 
     [Fact]
@@ -283,7 +314,10 @@ public sealed class BankConfigurationAggregateIntegrityTests
                 ("defaultRequireDormancyReactivation", typeof(bool)),
                 ("effectiveFrom", typeof(DateTimeOffset)),
                 ("createdAt", typeof(DateTimeOffset)),
-                ("updatedAt", typeof(DateTimeOffset))
+                ("updatedAt", typeof(DateTimeOffset)),
+                ("baseCurrency", typeof(Currency)),
+                ("enabledCurrencies",
+                    typeof(IReadOnlyList<Currency>))
             };
 
         Assert.Equal(

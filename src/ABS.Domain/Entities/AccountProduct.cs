@@ -1,16 +1,31 @@
 using ABS.Domain.Constants;
 using ABS.Domain.Validation;
+using ABS.Domain.ValueObjects;
 
 namespace ABS.Domain.Entities;
 
 public sealed class AccountProduct
 {
+    // Temporary deterministic currency reference timestamp.
+    // Authoritative reference metadata will be supplied
+    // by the persistence layer in a subsequent increment.
+    private static readonly DateTimeOffset CurrencyReferenceTimestamp =
+        new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
     // Identity and classification
     public long AccountProductId { get; private set; }
     public long AccountTypeId { get; private set; }
     public string ProductCode { get; private set; }
     public string Description { get; private set; }
-    public string CurrencyCode { get; private set; }
+
+    // Authoritative currency definition
+    public Currency Currency { get; }
+
+    public long CurrencyId =>
+        Currency.CurrencyId;
+
+    public string CurrencyCode =>
+        Currency.CurrencyCode;
 
     // Nullable bank configuration overrides
     public int? MaxJointOwners { get; private set; }
@@ -20,9 +35,19 @@ public sealed class AccountProduct
     public bool? AllowDormantDeposits { get; private set; }
     public bool? RequireDormancyReactivation { get; private set; }
 
+    // Authoritative monetary requirements
+    public Money MinimumOpeningDepositAmount { get; }
+
+    public Money MinimumBalanceAmount { get; }
+
+    // Read-only compatibility projections
+    public decimal MinimumOpeningDeposit =>
+        MinimumOpeningDepositAmount.Amount;
+
+    public decimal MinimumBalance =>
+        MinimumBalanceAmount.Amount;
+
     // Product policies
-    public decimal MinimumOpeningDeposit { get; private set; }
-    public decimal MinimumBalance { get; private set; }
     public bool AllowOverdraft { get; private set; }
     public bool AllowIndividualCustomers { get; private set; }
     public bool AllowOrganizationCustomers { get; private set; }
@@ -38,26 +63,50 @@ public sealed class AccountProduct
         long accountTypeId,
         string productCode,
         string description,
-        string currencyCode,
+        Currency currency,
         int? maxJointOwners,
         int? maxCoBorrowers,
         bool? dormancyEnabled,
         int? dormancyThresholdDays,
         bool? allowDormantDeposits,
         bool? requireDormancyReactivation,
-        decimal minimumOpeningDeposit,
-        decimal minimumBalance,
+        Money minimumOpeningDepositAmount,
+        Money minimumBalanceAmount,
         bool allowOverdraft,
         bool allowIndividualCustomers,
         bool allowOrganizationCustomers,
         bool isAssignable,
         DateTimeOffset timestamp)
     {
+        ArgumentNullException.ThrowIfNull(currency);
+
+        ArgumentNullException.ThrowIfNull(
+            minimumOpeningDepositAmount);
+
+        ArgumentNullException.ThrowIfNull(
+            minimumBalanceAmount);
+
+        if (!currency.HasSameDefinition(
+                minimumOpeningDepositAmount.Currency))
+        {
+            throw new ArgumentException(
+                "Minimum opening deposit currency must match the product currency.",
+                nameof(minimumOpeningDepositAmount));
+        }
+
+        if (!currency.HasSameDefinition(
+                minimumBalanceAmount.Currency))
+        {
+            throw new ArgumentException(
+                "Minimum balance currency must match the product currency.",
+                nameof(minimumBalanceAmount));
+        }
+
         AccountProductId = accountProductId;
         AccountTypeId = accountTypeId;
         ProductCode = productCode;
         Description = description;
-        CurrencyCode = currencyCode;
+        Currency = currency;
 
         MaxJointOwners = maxJointOwners;
         MaxCoBorrowers = maxCoBorrowers;
@@ -66,8 +115,12 @@ public sealed class AccountProduct
         AllowDormantDeposits = allowDormantDeposits;
         RequireDormancyReactivation = requireDormancyReactivation;
 
-        MinimumOpeningDeposit = minimumOpeningDeposit;
-        MinimumBalance = minimumBalance;
+        MinimumOpeningDepositAmount =
+            minimumOpeningDepositAmount;
+
+        MinimumBalanceAmount =
+            minimumBalanceAmount;
+
         AllowOverdraft = allowOverdraft;
         AllowIndividualCustomers = allowIndividualCustomers;
         AllowOrganizationCustomers = allowOrganizationCustomers;
@@ -105,12 +158,14 @@ public sealed class AccountProduct
                 "Only checking and savings account types are supported.");
         }
 
-        string validatedProductCode = ValidateProductCode(productCode);
+        string validatedProductCode =
+            ValidateProductCode(productCode);
 
-        string validatedDescription = StringValidator.ValidateRequired(
-            description,
-            AccountProductConstants.DescriptionMaxLength,
-            nameof(description));
+        string validatedDescription =
+            StringValidator.ValidateRequired(
+                description,
+                AccountProductConstants.DescriptionMaxLength,
+                nameof(description));
 
         if (!string.Equals(
                 currencyCode,
@@ -171,22 +226,47 @@ public sealed class AccountProduct
                 nameof(allowOrganizationCustomers));
         }
 
-        DateTimeOffset utcTimestamp = timestamp.ToUniversalTime();
+        DateTimeOffset utcTimestamp =
+            timestamp.ToUniversalTime();
+
+        Currency currency =
+            Currency.Resolve(
+                currencyCode,
+                CurrencyReferenceTimestamp);
+
+        if (!currency.IsSupported || !currency.IsActive)
+        {
+            throw new ArgumentException(
+                "The currency is not supported for operational products.",
+                nameof(currencyCode));
+        }
+
+        Money validatedMinimumOpeningDeposit =
+            CreateMonetaryRequirement(
+                minimumOpeningDeposit,
+                currency,
+                nameof(minimumOpeningDeposit));
+
+        Money validatedMinimumBalance =
+            CreateMonetaryRequirement(
+                minimumBalance,
+                currency,
+                nameof(minimumBalance));
 
         return new AccountProduct(
             AccountProductConstants.UnassignedAccountProductId,
             accountTypeId,
             validatedProductCode,
             validatedDescription,
-            currencyCode,
+            currency,
             maxJointOwners,
             maxCoBorrowers,
             dormancyEnabled,
             dormancyThresholdDays,
             allowDormantDeposits,
             requireDormancyReactivation,
-            minimumOpeningDeposit,
-            minimumBalance,
+            validatedMinimumOpeningDeposit,
+            validatedMinimumBalance,
             allowOverdraft,
             allowIndividualCustomers,
             allowOrganizationCustomers,
@@ -274,12 +354,43 @@ public sealed class AccountProduct
         return product;
     }
 
-    private static string ValidateProductCode(string productCode)
+    private static Money CreateMonetaryRequirement(
+        decimal amount,
+        Currency currency,
+        string parameterName)
     {
-        string validatedCode = StringValidator.ValidateRequired(
-            productCode,
-            AccountProductConstants.ProductCodeMaxLength,
-            nameof(productCode));
+        try
+        {
+            return Money.Create(
+                amount,
+                currency);
+        }
+        catch (ArgumentOutOfRangeException exception)
+            when (exception.ParamName == nameof(amount))
+        {
+            throw new ArgumentOutOfRangeException(
+                parameterName,
+                amount,
+                "The monetary requirement exceeds supported storage capacity.");
+        }
+        catch (ArgumentException exception)
+            when (exception.ParamName == nameof(amount))
+        {
+            throw new ArgumentException(
+                "The monetary requirement exceeds the permitted currency precision.",
+                parameterName,
+                exception);
+        }
+    }
+
+    private static string ValidateProductCode(
+        string productCode)
+    {
+        string validatedCode =
+            StringValidator.ValidateRequired(
+                productCode,
+                AccountProductConstants.ProductCodeMaxLength,
+                nameof(productCode));
 
         foreach (char character in validatedCode)
         {

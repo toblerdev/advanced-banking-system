@@ -231,7 +231,9 @@ public sealed class BankConfigurationReconstitutionTests
                     original.DefaultRequireDormancyReactivation,
                 effectiveFrom: original.EffectiveFrom,
                 createdAt: original.CreatedAt,
-                updatedAt: original.UpdatedAt);
+                updatedAt: original.UpdatedAt,
+                baseCurrency: original.BaseCurrency,
+                enabledCurrencies: original.EnabledCurrencies);
 
         Assert.NotSame(original, restored);
 
@@ -371,7 +373,9 @@ public sealed class BankConfigurationReconstitutionTests
                 defaultRequireDormancyReactivation,
             effectiveFrom: effectiveFrom ?? EffectiveFrom,
             createdAt: createdAt ?? CreatedAt,
-            updatedAt: updatedAt ?? UpdatedAt);
+            updatedAt: updatedAt ?? UpdatedAt,
+            baseCurrency: Currency.CreateUsd(CreatedAt),
+            enabledCurrencies: new[] { Currency.CreateUsd(CreatedAt) });
     }
 
     private static void AssertSettings(

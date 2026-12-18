@@ -687,6 +687,225 @@ public class AccountLifecycleOpeningTests
                 AccountLifecycleTestData.CreateContext()));
     }
 
+
+    [Theory]
+    [InlineData("EUR")]
+    [InlineData("JPY")]
+    [InlineData("KWD")]
+    public void OpenAccount_RejectsIncompatibleFundingCurrency(
+        string currencyCode)
+    {
+        BankAccount account =
+            AccountLifecycleTestData.CreateAccount();
+
+        Currency currency = Currency.Resolve(
+            currencyCode,
+            AccountLifecycleTestData.Timestamp);
+
+        Money zero = Money.Zero(currency);
+
+        var funding = AccountOpeningFundingEvidence.Create(
+            account.AccountId,
+            AccountLifecycleTestData.EffectiveAt,
+            zero,
+            zero,
+            true,
+            true);
+
+        var before =
+            AccountLifecycleTestData.CaptureState(account);
+
+        Money originalBalance = account.CurrentBalance;
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => Open(account, funding: funding));
+
+        Assert.Equal(
+            "Opening funding evidence currency does not match the account currency.",
+            exception.Message);
+
+        Assert.Equal(
+            before,
+            AccountLifecycleTestData.CaptureState(account));
+
+        Assert.Same(originalBalance, account.CurrentBalance);
+    }
+
+    [Theory]
+    [InlineData("0.00")]
+    [InlineData("100.25")]
+    [InlineData("999999999999999.99")]
+    public void OpenAccount_AcceptsEquivalentUsdDefinitions(
+        string input)
+    {
+        decimal amount = decimal.Parse(
+            input,
+            System.Globalization.CultureInfo.InvariantCulture);
+
+        BankAccount account =
+            AccountLifecycleTestData.CreateAccount();
+
+        Currency currency = Currency.CreateUsd(
+            AccountLifecycleTestData.EffectiveAt);
+
+        Money fundingAmount = Money.Create(amount, currency);
+
+        var funding = AccountOpeningFundingEvidence.Create(
+            account.AccountId,
+            AccountLifecycleTestData.EffectiveAt,
+            fundingAmount,
+            fundingAmount,
+            true,
+            true);
+
+        Money originalBalance = account.CurrentBalance;
+
+        Assert.NotSame(account.Currency, currency);
+
+        Assert.True(
+            account.Currency.HasSameDefinition(currency));
+
+        Open(account, funding: funding);
+
+        Assert.Equal(
+            AccountStatusConstants.OpenId,
+            account.AccountStatusId);
+
+        Assert.Same(originalBalance, account.CurrentBalance);
+        Assert.Equal(0m, account.Balance);
+    }
+
+    [Theory]
+    [InlineData("EUR")]
+    [InlineData("JPY")]
+    [InlineData("KWD")]
+    public void OpenAccount_CanRecoverAfterCurrencyRejection(
+        string currencyCode)
+    {
+        BankAccount account =
+            AccountLifecycleTestData.CreateAccount();
+
+        Money invalidZero = Money.Zero(
+            Currency.Resolve(
+                currencyCode,
+                AccountLifecycleTestData.Timestamp));
+
+        var invalidFunding = AccountOpeningFundingEvidence.Create(
+            account.AccountId,
+            AccountLifecycleTestData.EffectiveAt,
+            invalidZero,
+            invalidZero,
+            true,
+            true);
+
+        Money originalBalance = account.CurrentBalance;
+
+        AssertRejected<InvalidOperationException>(
+            account,
+            () => Open(account, funding: invalidFunding));
+
+        Assert.Same(originalBalance, account.CurrentBalance);
+
+        Open(account);
+
+        Assert.Equal(
+            AccountStatusConstants.OpenId,
+            account.AccountStatusId);
+
+        Assert.Same(originalBalance, account.CurrentBalance);
+    }
+
+    [Theory]
+    [InlineData("0.00", "0.00", true)]
+    [InlineData("-0.01", "0.00", false)]
+    [InlineData("0.00", "-0.01", false)]
+    [InlineData("0.01", "0.01", true)]
+    public void OpenAccount_EnforcesMonetaryMinimumBoundaries(
+        string fundingInput,
+        string balanceInput,
+        bool eligible)
+    {
+        var culture =
+            System.Globalization.CultureInfo.InvariantCulture;
+
+        BankAccount account =
+            AccountLifecycleTestData.CreateAccount();
+
+        var funding = AccountOpeningFundingEvidence.Create(
+            account.AccountId,
+            AccountLifecycleTestData.EffectiveAt,
+            Money.Create(
+                decimal.Parse(fundingInput, culture),
+                account.Currency),
+            Money.Create(
+                decimal.Parse(balanceInput, culture),
+                account.Currency),
+            true,
+            true);
+
+        Money originalBalance = account.CurrentBalance;
+
+        if (eligible)
+        {
+            Open(account, funding: funding);
+
+            Assert.Equal(
+                AccountStatusConstants.OpenId,
+                account.AccountStatusId);
+        }
+        else
+        {
+            AssertRejected<InvalidOperationException>(
+                account,
+                () => Open(account, funding: funding));
+        }
+
+        Assert.Same(originalBalance, account.CurrentBalance);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void OpenAccount_ValidatesEvidenceBeforeCurrency(
+        bool complete,
+        bool verified)
+    {
+        BankAccount account =
+            AccountLifecycleTestData.CreateAccount();
+
+        Money zero = Money.Zero(
+            Currency.Resolve(
+                "EUR",
+                AccountLifecycleTestData.Timestamp));
+
+        var funding = AccountOpeningFundingEvidence.Create(
+            account.AccountId,
+            AccountLifecycleTestData.EffectiveAt,
+            zero,
+            zero,
+            complete,
+            verified);
+
+        var before =
+            AccountLifecycleTestData.CaptureState(account);
+
+        Money originalBalance = account.CurrentBalance;
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => Open(account, funding: funding));
+
+        Assert.Equal(
+            "Complete and verified opening funding evidence is required.",
+            exception.Message);
+
+        Assert.Equal(
+            before,
+            AccountLifecycleTestData.CaptureState(account));
+
+        Assert.Same(originalBalance, account.CurrentBalance);
+    }
+
     private static AccountLifecycleTransition Open(
         BankAccount account,
         AccountLifecycleRelationshipSnapshot? snapshot = null,

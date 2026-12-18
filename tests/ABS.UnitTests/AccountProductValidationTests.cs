@@ -261,3 +261,202 @@ public class AccountProductValidationTests
         Assert.Equal("allowOrganizationCustomers", exception.ParamName);
     }
 }
+
+
+public sealed class AccountProductMonetaryValidationTests
+{
+    private static readonly DateTimeOffset MonetaryTimestamp =
+        new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    private static ABS.Domain.Entities.AccountProduct CreateProduct(
+        decimal minimumOpeningDeposit = 0m,
+        decimal minimumBalance = 0m,
+        string currencyCode = "USD")
+    {
+        return ABS.Domain.Entities.AccountProduct.Create(
+            accountTypeId:
+                ABS.Domain.Constants.AccountTypeConstants.CheckingId,
+            productCode: "VALIDATION_TEST",
+            description: "Monetary validation product",
+            currencyCode: currencyCode,
+            timestamp: MonetaryTimestamp,
+            minimumOpeningDeposit: minimumOpeningDeposit,
+            minimumBalance: minimumBalance);
+    }
+
+    public static TheoryData<decimal> InvalidPrecisionAmounts =>
+        new()
+        {
+            0.001m,
+            0.009m,
+            0.0001m,
+            0.00001m,
+            1.005m,
+            100.251m,
+            100.255m,
+            100.9999m,
+            999_999_999_999_999.991m,
+            999_999_999_999_999.9999m
+        };
+
+    [Theory]
+    [MemberData(nameof(InvalidPrecisionAmounts))]
+    public void Create_RejectsOpeningDepositPrecision(decimal amount)
+    {
+        var exception = Assert.Throws<ArgumentException>(
+            () => CreateProduct(
+                minimumOpeningDeposit: amount));
+
+        Assert.Equal(
+            "minimumOpeningDeposit",
+            exception.ParamName);
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidPrecisionAmounts))]
+    public void Create_RejectsMinimumBalancePrecision(decimal amount)
+    {
+        var exception = Assert.Throws<ArgumentException>(
+            () => CreateProduct(
+                minimumBalance: amount));
+
+        Assert.Equal(
+            "minimumBalance",
+            exception.ParamName);
+    }
+
+    public static TheoryData<decimal> ExcessiveAmounts =>
+        new()
+        {
+            1_000_000_000_000_000m,
+            1_000_000_000_000_000.01m,
+            10_000_000_000_000_000m,
+            decimal.MaxValue
+        };
+
+    [Theory]
+    [MemberData(nameof(ExcessiveAmounts))]
+    public void Create_RejectsOpeningDepositCapacity(decimal amount)
+    {
+        var exception =
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => CreateProduct(
+                    minimumOpeningDeposit: amount));
+
+        Assert.Equal(
+            "minimumOpeningDeposit",
+            exception.ParamName);
+    }
+
+    [Theory]
+    [MemberData(nameof(ExcessiveAmounts))]
+    public void Create_RejectsMinimumBalanceCapacity(decimal amount)
+    {
+        var exception =
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => CreateProduct(
+                    minimumBalance: amount));
+
+        Assert.Equal(
+            "minimumBalance",
+            exception.ParamName);
+    }
+
+    public static TheoryData<decimal> NegativeAmounts =>
+        new()
+        {
+            -0.001m,
+            -0.01m,
+            -1m,
+            -999_999_999_999_999.99m,
+            decimal.MinValue
+        };
+
+    [Theory]
+    [MemberData(nameof(NegativeAmounts))]
+    public void Create_RejectsNegativeOpeningDeposit(decimal amount)
+    {
+        var exception =
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => CreateProduct(
+                    minimumOpeningDeposit: amount));
+
+        Assert.Equal(
+            "minimumOpeningDeposit",
+            exception.ParamName);
+    }
+
+    [Theory]
+    [MemberData(nameof(NegativeAmounts))]
+    public void Create_RejectsNegativeMinimumBalance(decimal amount)
+    {
+        var exception =
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => CreateProduct(
+                    minimumBalance: amount));
+
+        Assert.Equal(
+            "minimumBalance",
+            exception.ParamName);
+    }
+
+    [Theory]
+    [InlineData("EUR")]
+    [InlineData("JPY")]
+    [InlineData("KWD")]
+    public void Create_RejectsRecognizedButUnsupportedCurrency(
+        string currencyCode)
+    {
+        var currency =
+            ABS.Domain.Entities.Currency.Resolve(
+                currencyCode,
+                MonetaryTimestamp);
+
+        Assert.False(currency.IsSupported);
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => CreateProduct(
+                currencyCode: currencyCode));
+
+        Assert.Equal("currencyCode", exception.ParamName);
+    }
+
+    [Fact]
+    public void Create_InvalidCurrencyPrecedesMonetaryValidation()
+    {
+        var exception = Assert.Throws<ArgumentException>(
+            () => CreateProduct(
+                minimumOpeningDeposit: 100.251m,
+                minimumBalance: 50.251m,
+                currencyCode: "EUR"));
+
+        Assert.Equal("currencyCode", exception.ParamName);
+    }
+
+    [Fact]
+    public void Create_OpeningDepositPrecisionPrecedesBalancePrecision()
+    {
+        var exception = Assert.Throws<ArgumentException>(
+            () => CreateProduct(
+                minimumOpeningDeposit: 100.251m,
+                minimumBalance: 50.251m));
+
+        Assert.Equal(
+            "minimumOpeningDeposit",
+            exception.ParamName);
+    }
+
+    [Fact]
+    public void Create_OpeningDepositCapacityPrecedesBalanceCapacity()
+    {
+        var exception =
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => CreateProduct(
+                    minimumOpeningDeposit: decimal.MaxValue,
+                    minimumBalance: decimal.MaxValue));
+
+        Assert.Equal(
+            "minimumOpeningDeposit",
+            exception.ParamName);
+    }
+}

@@ -267,6 +267,8 @@ internal static class ProductConfigurationTestData
                 defaultRequireDormancyReactivation,
             effectiveFrom: effectiveTimestamp,
             createdAt: effectiveTimestamp,
-            updatedAt: effectiveTimestamp);
+            updatedAt: effectiveTimestamp,
+            baseCurrency: Currency.CreateUsd(Timestamp),
+            enabledCurrencies: new[] { Currency.CreateUsd(Timestamp) });
     }
 }

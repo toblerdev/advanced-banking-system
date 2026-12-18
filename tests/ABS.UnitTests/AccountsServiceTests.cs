@@ -215,3 +215,311 @@ public class AccountsServiceTests
         }
     }
 }
+
+public sealed class AccountsServiceMonetaryTests
+{
+    private readonly ABS.Infrastructure.Repositories
+        .InMemoryAccountRepository _repository = new();
+
+    private ABS.Application.Services.AccountsService CreateService()
+    {
+        return new ABS.Application.Services.AccountsService(
+            _repository);
+    }
+
+    private BankAccount GetAccount(long accountId)
+    {
+        return _repository.GetAccountById(accountId)
+            ?? throw new InvalidOperationException(
+                "Expected seeded account was not found.");
+    }
+
+    private static void Deposit(
+        BankAccount account,
+        decimal amount)
+    {
+        var timestamp = account.UpdatedAt.AddMinutes(1);
+
+        var snapshot = AccountRestrictionEvaluationTestData
+            .CreateSnapshot(
+                accountId: account.AccountId,
+                effectiveAt: timestamp);
+
+        account.Deposit(amount, timestamp, snapshot);
+    }
+
+    public static TheoryData<string, decimal> AccountTypeTotals =>
+        new()
+        {
+            { "Checking", 2500.00m },
+            { "Savings", 5000.00m },
+            { "Mortgage", 0.00m },
+            { "Unknown", 0.00m },
+            { "checking", 0.00m },
+            { "CHECKING", 0.00m },
+            { "savings", 0.00m },
+            { "SAVINGS", 0.00m },
+            { " Checking", 0.00m },
+            { "Checking ", 0.00m }
+        };
+
+    [Theory]
+    [MemberData(nameof(AccountTypeTotals))]
+    public void Repository_ReturnsExpectedMonetaryTotal(
+        string accountType,
+        decimal expected)
+    {
+        Assert.Equal(
+            expected,
+            _repository.GetTotalBalanceByAccountType(
+                accountType));
+    }
+
+    [Theory]
+    [MemberData(nameof(AccountTypeTotals))]
+    public void Service_ReturnsExpectedMonetaryTotal(
+        string accountType,
+        decimal expected)
+    {
+        var service = CreateService();
+
+        Assert.Equal(
+            expected,
+            service.GetTotalBalanceByAccountType(
+                accountType));
+    }
+
+    public static TheoryData<decimal> ValidDeposits =>
+        new()
+        {
+            0.01m,
+            0.10m,
+            0.20m,
+            0.25m,
+            1.23m,
+            100.25m,
+            100.2500m
+        };
+
+    [Theory]
+    [MemberData(nameof(ValidDeposits))]
+    public void CheckingDeposit_UpdatesExactTotal(
+        decimal amount)
+    {
+        var account = GetAccount(1001L);
+
+        Deposit(account, amount);
+
+        Assert.Equal(
+            2500.00m + amount,
+            _repository.GetTotalBalanceByAccountType(
+                "Checking"));
+
+        Assert.Equal(
+            5000.00m,
+            _repository.GetTotalBalanceByAccountType(
+                "Savings"));
+    }
+
+    [Theory]
+    [MemberData(nameof(ValidDeposits))]
+    public void SavingsDeposit_UpdatesExactTotal(
+        decimal amount)
+    {
+        var account = GetAccount(1002L);
+
+        Deposit(account, amount);
+
+        Assert.Equal(
+            5000.00m + amount,
+            _repository.GetTotalBalanceByAccountType(
+                "Savings"));
+
+        Assert.Equal(
+            2500.00m,
+            _repository.GetTotalBalanceByAccountType(
+                "Checking"));
+    }
+
+    [Fact]
+    public void MultipleFractionalDeposits_AggregateExactly()
+    {
+        var account = GetAccount(1001L);
+
+        Deposit(account, 0.10m);
+        Deposit(account, 0.20m);
+        Deposit(account, 0.03m);
+
+        Assert.Equal(
+            2500.33m,
+            CreateService().GetTotalBalanceByAccountType(
+                "Checking"));
+    }
+
+    [Fact]
+    public void DepositsAcrossAccountTypes_RemainIsolated()
+    {
+        Deposit(GetAccount(1001L), 12.34m);
+        Deposit(GetAccount(1002L), 56.78m);
+
+        var service = CreateService();
+
+        Assert.Equal(
+            2512.34m,
+            service.GetTotalBalanceByAccountType(
+                "Checking"));
+
+        Assert.Equal(
+            5056.78m,
+            service.GetTotalBalanceByAccountType(
+                "Savings"));
+    }
+
+    [Fact]
+    public void MaximumUsdBalance_AggregatesExactly()
+    {
+        var account = GetAccount(1001L);
+
+        const decimal maximum =
+            999_999_999_999_999.99m;
+
+        Deposit(account, maximum - account.Balance);
+
+        Assert.Equal(
+            maximum,
+            CreateService().GetTotalBalanceByAccountType(
+                "Checking"));
+    }
+
+    [Fact]
+    public void RepeatedAggregation_ReturnsIdenticalTotals()
+    {
+        Deposit(GetAccount(1001L), 0.37m);
+
+        var service = CreateService();
+
+        for (int index = 0; index < 10; index++)
+        {
+            Assert.Equal(
+                2500.37m,
+                service.GetTotalBalanceByAccountType(
+                    "Checking"));
+        }
+    }
+
+    [Fact]
+    public void Aggregation_DoesNotMutateAccountState()
+    {
+        var account = GetAccount(1001L);
+
+        var originalBalance = account.CurrentBalance;
+        var originalCurrency = account.Currency;
+        var originalUpdatedAt = account.UpdatedAt;
+        var originalStatus = account.AccountStatusId;
+
+        _repository.GetTotalBalanceByAccountType(
+            "Checking");
+
+        Assert.Same(
+            originalBalance,
+            account.CurrentBalance);
+
+        Assert.Same(
+            originalCurrency,
+            account.Currency);
+
+        Assert.Equal(
+            originalUpdatedAt,
+            account.UpdatedAt);
+
+        Assert.Equal(
+            originalStatus,
+            account.AccountStatusId);
+    }
+
+    public static TheoryData<decimal> InvalidDeposits =>
+        new()
+        {
+            0.001m,
+            0.005m,
+            0.009m,
+            1.234m,
+            100.125m
+        };
+
+    [Theory]
+    [MemberData(nameof(InvalidDeposits))]
+    public void InvalidPrecisionDeposit_PreservesTotal(
+        decimal amount)
+    {
+        var account = GetAccount(1001L);
+        var originalBalance = account.CurrentBalance;
+        var originalUpdatedAt = account.UpdatedAt;
+
+        Assert.Throws<ArgumentException>(
+            () => Deposit(account, amount));
+
+        Assert.Equal(
+            2500.00m,
+            _repository.GetTotalBalanceByAccountType(
+                "Checking"));
+
+        Assert.Same(
+            originalBalance,
+            account.CurrentBalance);
+
+        Assert.Equal(
+            originalUpdatedAt,
+            account.UpdatedAt);
+    }
+
+    [Fact]
+    public void OverflowingDeposit_PreservesTotal()
+    {
+        var account = GetAccount(1001L);
+
+        const decimal maximum =
+            999_999_999_999_999.99m;
+
+        Deposit(account, maximum - account.Balance);
+
+        var originalBalance = account.CurrentBalance;
+        var originalUpdatedAt = account.UpdatedAt;
+
+        Assert.Throws<OverflowException>(
+            () => Deposit(account, 0.01m));
+
+        Assert.Equal(
+            maximum,
+            _repository.GetTotalBalanceByAccountType(
+                "Checking"));
+
+        Assert.Same(
+            originalBalance,
+            account.CurrentBalance);
+
+        Assert.Equal(
+            originalUpdatedAt,
+            account.UpdatedAt);
+    }
+
+    [Fact]
+    public void SeparateRepositories_MaintainIndependentBalances()
+    {
+        var otherRepository =
+            new ABS.Infrastructure.Repositories
+                .InMemoryAccountRepository();
+
+        Deposit(GetAccount(1001L), 25.50m);
+
+        Assert.Equal(
+            2525.50m,
+            _repository.GetTotalBalanceByAccountType(
+                "Checking"));
+
+        Assert.Equal(
+            2500.00m,
+            otherRepository.GetTotalBalanceByAccountType(
+                "Checking"));
+    }
+}

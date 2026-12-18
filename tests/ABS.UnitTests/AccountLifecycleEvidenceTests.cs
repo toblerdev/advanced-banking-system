@@ -678,3 +678,1010 @@ public class AccountLifecycleEvidenceTests
         };
     }
 }
+
+public sealed class AccountOpeningFundingMonetaryTests
+{
+    private static readonly DateTimeOffset Timestamp =
+        new(2026, 12, 18, 0, 0, 0, TimeSpan.Zero);
+
+    private const long AccountId = 1001L;
+
+    [Theory]
+    [InlineData("0.00")]
+    [InlineData("0.01")]
+    [InlineData("100.25")]
+    [InlineData("100.2500")]
+    [InlineData("-0.01")]
+    [InlineData("999999999999999.99")]
+    [InlineData("-999999999999999.99")]
+    public void Constructor_PreservesValidUsdAmounts(
+        string input)
+    {
+        decimal amount = decimal.Parse(
+            input,
+            System.Globalization.CultureInfo.InvariantCulture);
+
+        var evidence = CreateLegacy(amount, amount);
+
+        Assert.Equal(amount, evidence.QualifyingOpeningFunding);
+        Assert.Equal(amount, evidence.ResultingLedgerBalance);
+
+        Assert.Equal(
+            amount,
+            evidence.QualifyingOpeningFundingAmount.Amount);
+
+        Assert.Equal(
+            amount,
+            evidence.ResultingLedgerBalanceAmount.Amount);
+
+        Assert.Equal("USD", evidence.CurrencyCode);
+        Assert.Equal(1L, evidence.CurrencyId);
+        Assert.Equal(2, evidence.Currency.MinorUnitDigits);
+
+        Assert.Same(
+            evidence.QualifyingOpeningFundingAmount.Currency,
+            evidence.ResultingLedgerBalanceAmount.Currency);
+    }
+
+    [Theory]
+    [InlineData("0.001", true)]
+    [InlineData("0.001", false)]
+    [InlineData("100.251", true)]
+    [InlineData("100.251", false)]
+    [InlineData("-0.001", true)]
+    [InlineData("-0.001", false)]
+    [InlineData("0.00001", true)]
+    [InlineData("0.00001", false)]
+    public void Constructor_RejectsInvalidUsdPrecision(
+        string input,
+        bool invalidFunding)
+    {
+        decimal amount = decimal.Parse(
+            input,
+            System.Globalization.CultureInfo.InvariantCulture);
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => CreateLegacy(
+                invalidFunding ? amount : 0m,
+                invalidFunding ? 0m : amount));
+
+        Assert.Equal(
+            invalidFunding
+                ? "qualifyingOpeningFunding"
+                : "resultingLedgerBalance",
+            exception.ParamName);
+    }
+
+    [Theory]
+    [InlineData("1000000000000000.00", true)]
+    [InlineData("1000000000000000.00", false)]
+    [InlineData("-1000000000000000.00", true)]
+    [InlineData("-1000000000000000.00", false)]
+    public void Constructor_RejectsAmountsOutsideStorageCapacity(
+        string input,
+        bool invalidFunding)
+    {
+        decimal amount = decimal.Parse(
+            input,
+            System.Globalization.CultureInfo.InvariantCulture);
+
+        var exception =
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => CreateLegacy(
+                    invalidFunding ? amount : 0m,
+                    invalidFunding ? 0m : amount));
+
+        Assert.Equal(
+            invalidFunding
+                ? "qualifyingOpeningFunding"
+                : "resultingLedgerBalance",
+            exception.ParamName);
+    }
+
+    [Theory]
+    [InlineData("USD", "100.25", 2)]
+    [InlineData("EUR", "100.25", 2)]
+    [InlineData("JPY", "100", 0)]
+    [InlineData("KWD", "100.125", 3)]
+    public void Create_PreservesExplicitCurrencyAndMoney(
+        string currencyCode,
+        string input,
+        int minorUnitDigits)
+    {
+        decimal amount = decimal.Parse(
+            input,
+            System.Globalization.CultureInfo.InvariantCulture);
+
+        Currency currency =
+            Currency.Resolve(currencyCode, Timestamp);
+
+        Money funding = Money.Create(amount, currency);
+        Money balance = Money.Create(amount, currency);
+
+        var evidence = CreateTyped(funding, balance);
+
+        Assert.Same(currency, evidence.Currency);
+
+        Assert.Same(
+            funding,
+            evidence.QualifyingOpeningFundingAmount);
+
+        Assert.Same(
+            balance,
+            evidence.ResultingLedgerBalanceAmount);
+
+        Assert.Equal(currencyCode, evidence.CurrencyCode);
+        Assert.Equal(currency.CurrencyId, evidence.CurrencyId);
+
+        Assert.Equal(
+            minorUnitDigits,
+            evidence.Currency.MinorUnitDigits);
+
+        Assert.Equal(amount, evidence.QualifyingOpeningFunding);
+        Assert.Equal(amount, evidence.ResultingLedgerBalance);
+    }
+
+    [Theory]
+    [InlineData("USD", "EUR")]
+    [InlineData("EUR", "USD")]
+    [InlineData("USD", "JPY")]
+    [InlineData("JPY", "USD")]
+    [InlineData("USD", "KWD")]
+    [InlineData("KWD", "USD")]
+    public void Create_RejectsMixedCurrencies(
+        string fundingCurrencyCode,
+        string balanceCurrencyCode)
+    {
+        Money funding = Money.Zero(
+            Currency.Resolve(fundingCurrencyCode, Timestamp));
+
+        Money balance = Money.Zero(
+            Currency.Resolve(balanceCurrencyCode, Timestamp));
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => CreateTyped(funding, balance));
+
+        Assert.Equal(
+            "resultingLedgerBalanceAmount",
+            exception.ParamName);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Create_RejectsMissingMoney(
+        bool missingFunding)
+    {
+        Money zero = Money.Zero(
+            Currency.CreateUsd(Timestamp));
+
+        var exception =
+            Assert.Throws<ArgumentNullException>(
+                () => CreateTyped(
+                    missingFunding ? null! : zero,
+                    missingFunding ? zero : null!));
+
+        Assert.Equal(
+            missingFunding
+                ? "qualifyingOpeningFundingAmount"
+                : "resultingLedgerBalanceAmount",
+            exception.ParamName);
+    }
+
+    [Fact]
+    public void Create_AcceptsEquivalentCurrencyDefinitions()
+    {
+        Currency first =
+            Currency.CreateUsd(Timestamp);
+
+        Currency second =
+            Currency.CreateUsd(Timestamp.AddDays(-30));
+
+        Money funding = Money.Create(100.25m, first);
+        Money balance = Money.Create(120.50m, second);
+
+        var evidence = CreateTyped(funding, balance);
+
+        Assert.NotSame(first, second);
+        Assert.True(first.HasSameDefinition(second));
+
+        Assert.Same(first, evidence.Currency);
+
+        Assert.Same(
+            funding,
+            evidence.QualifyingOpeningFundingAmount);
+
+        Assert.Same(
+            balance,
+            evidence.ResultingLedgerBalanceAmount);
+
+        Assert.Equal(100.25m, evidence.QualifyingOpeningFunding);
+        Assert.Equal(120.50m, evidence.ResultingLedgerBalance);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Create_PreservesEvidenceFlags(
+        bool isComplete,
+        bool isVerified)
+    {
+        Money zero = Money.Zero(
+            Currency.CreateUsd(Timestamp));
+
+        var evidence = AccountOpeningFundingEvidence.Create(
+            AccountId,
+            Timestamp,
+            zero,
+            zero,
+            isComplete,
+            isVerified);
+
+        Assert.Equal(isComplete, evidence.IsComplete);
+        Assert.Equal(isVerified, evidence.IsVerified);
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(-1L)]
+    [InlineData(long.MinValue)]
+    public void Create_RejectsInvalidAccountIdentity(
+        long accountId)
+    {
+        Money zero = Money.Zero(
+            Currency.CreateUsd(Timestamp));
+
+        var exception =
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => AccountOpeningFundingEvidence.Create(
+                    accountId,
+                    Timestamp,
+                    zero,
+                    zero,
+                    true,
+                    true));
+
+        Assert.Equal("accountId", exception.ParamName);
+    }
+
+    [Fact]
+    public void Create_RejectsMinimumVerificationTimestamp()
+    {
+        Money zero = Money.Zero(
+            Currency.CreateUsd(Timestamp));
+
+        var exception =
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => AccountOpeningFundingEvidence.Create(
+                    AccountId,
+                    DateTimeOffset.MinValue,
+                    zero,
+                    zero,
+                    true,
+                    true));
+
+        Assert.Equal("verifiedAt", exception.ParamName);
+    }
+
+    [Theory]
+    [InlineData(-8)]
+    [InlineData(0)]
+    [InlineData(8)]
+    [InlineData(14)]
+    public void Create_NormalizesVerificationTimestampToUtc(
+        int offsetHours)
+    {
+        DateTimeOffset input = new(
+            2026, 12, 18, 12, 0, 0,
+            TimeSpan.FromHours(offsetHours));
+
+        Money zero = Money.Zero(
+            Currency.CreateUsd(Timestamp));
+
+        var evidence = AccountOpeningFundingEvidence.Create(
+            long.MaxValue,
+            input,
+            zero,
+            zero,
+            true,
+            true);
+
+        Assert.Equal(long.MaxValue, evidence.AccountId);
+        Assert.Equal(input.ToUniversalTime(), evidence.VerifiedAt);
+        Assert.Equal(TimeSpan.Zero, evidence.VerifiedAt.Offset);
+    }
+
+    [Fact]
+    public void Evidence_ExposesOnlyReadOnlyProperties()
+    {
+        Type type = typeof(AccountOpeningFundingEvidence);
+
+        Assert.True(type.IsSealed);
+
+        var properties = type.GetProperties();
+
+        Assert.Equal(11, properties.Length);
+
+        Assert.All(
+            properties,
+            property => Assert.False(property.CanWrite));
+
+        Assert.Equal(
+            typeof(Money),
+            type.GetProperty(
+                "QualifyingOpeningFundingAmount")!.PropertyType);
+
+        Assert.Equal(
+            typeof(Money),
+            type.GetProperty(
+                "ResultingLedgerBalanceAmount")!.PropertyType);
+
+        Assert.Equal(
+            typeof(Currency),
+            type.GetProperty("Currency")!.PropertyType);
+    }
+
+    [Fact]
+    public void Evidence_HasNoIndependentDecimalBackingFields()
+    {
+        var fields = typeof(AccountOpeningFundingEvidence)
+            .GetFields(
+                System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.Public |
+                System.Reflection.BindingFlags.NonPublic);
+
+        Assert.DoesNotContain(
+            fields,
+            field => field.FieldType == typeof(decimal));
+
+        Assert.All(
+            fields,
+            field => Assert.True(field.IsInitOnly));
+    }
+
+    [Fact]
+    public void Evidence_HasOnlyApprovedConstructionContracts()
+    {
+        Type type = typeof(AccountOpeningFundingEvidence);
+
+        var constructor = Assert.Single(
+            type.GetConstructors());
+
+        Assert.Equal(
+            new[]
+            {
+                typeof(long),
+                typeof(DateTimeOffset),
+                typeof(decimal),
+                typeof(decimal),
+                typeof(bool),
+                typeof(bool)
+            },
+            constructor.GetParameters()
+                .Select(parameter => parameter.ParameterType)
+                .ToArray());
+
+        var factory = Assert.Single(
+            type.GetMethods(
+                System.Reflection.BindingFlags.Public |
+                System.Reflection.BindingFlags.Static |
+                System.Reflection.BindingFlags.DeclaredOnly));
+
+        Assert.Equal("Create", factory.Name);
+        Assert.Equal(type, factory.ReturnType);
+
+        Assert.Equal(
+            new[]
+            {
+                typeof(long),
+                typeof(DateTimeOffset),
+                typeof(Money),
+                typeof(Money),
+                typeof(bool),
+                typeof(bool)
+            },
+            factory.GetParameters()
+                .Select(parameter => parameter.ParameterType)
+                .ToArray());
+
+        Assert.All(
+            factory.GetParameters(),
+            parameter =>
+            {
+                Assert.False(parameter.IsOptional);
+                Assert.False(parameter.HasDefaultValue);
+                Assert.False(parameter.IsOut);
+                Assert.False(parameter.ParameterType.IsByRef);
+            });
+    }
+
+    [Fact]
+    public void Constructor_ValidatesIdentityBeforeMoney()
+    {
+        var exception =
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => new AccountOpeningFundingEvidence(
+                    0L,
+                    Timestamp,
+                    0.001m,
+                    decimal.MaxValue,
+                    true,
+                    true));
+
+        Assert.Equal("accountId", exception.ParamName);
+    }
+
+    [Fact]
+    public void Constructor_ValidatesTimestampBeforeMoney()
+    {
+        var exception =
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => new AccountOpeningFundingEvidence(
+                    AccountId,
+                    DateTimeOffset.MinValue,
+                    0.001m,
+                    decimal.MaxValue,
+                    true,
+                    true));
+
+        Assert.Equal("verifiedAt", exception.ParamName);
+    }
+
+    private static AccountOpeningFundingEvidence CreateLegacy(
+        decimal funding,
+        decimal balance)
+    {
+        return new AccountOpeningFundingEvidence(
+            AccountId,
+            Timestamp,
+            funding,
+            balance,
+            true,
+            true);
+    }
+
+    private static AccountOpeningFundingEvidence CreateTyped(
+        Money funding,
+        Money balance)
+    {
+        return AccountOpeningFundingEvidence.Create(
+            AccountId,
+            Timestamp,
+            funding,
+            balance,
+            true,
+            true);
+    }
+}
+
+public sealed class AccountClosureFinancialClearanceMonetaryTests
+{
+    private static readonly DateTimeOffset Timestamp =
+        new(2026, 12, 18, 0, 0, 0, TimeSpan.Zero);
+
+    private const long AccountId = 1001L;
+
+    [Theory]
+    [InlineData("0.00")]
+    [InlineData("0.0000")]
+    [InlineData("0.01")]
+    [InlineData("-0.01")]
+    [InlineData("100.2500")]
+    [InlineData("999999999999999.99")]
+    [InlineData("-999999999999999.99")]
+    public void Constructor_PreservesValidUsdAmounts(
+        string input)
+    {
+        decimal amount = decimal.Parse(
+            input,
+            System.Globalization.CultureInfo.InvariantCulture);
+
+        var evidence = CreateLegacy(amount);
+
+        Assert.Equal(amount, evidence.LedgerBalance);
+
+        Assert.Equal(
+            amount,
+            evidence.LedgerBalanceAmount.Amount);
+
+        Assert.Equal("USD", evidence.CurrencyCode);
+        Assert.Equal(1L, evidence.CurrencyId);
+        Assert.Equal(2, evidence.Currency.MinorUnitDigits);
+
+        Assert.Same(
+            evidence.Currency,
+            evidence.LedgerBalanceAmount.Currency);
+    }
+
+    [Theory]
+    [InlineData("0.001")]
+    [InlineData("-0.001")]
+    [InlineData("100.251")]
+    [InlineData("-100.251")]
+    [InlineData("0.00001")]
+    [InlineData("-0.00001")]
+    public void Constructor_RejectsInvalidUsdPrecision(
+        string input)
+    {
+        decimal amount = decimal.Parse(
+            input,
+            System.Globalization.CultureInfo.InvariantCulture);
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => CreateLegacy(amount));
+
+        Assert.Equal("ledgerBalance", exception.ParamName);
+    }
+
+    [Theory]
+    [InlineData("1000000000000000.00")]
+    [InlineData("-1000000000000000.00")]
+    [InlineData("79228162514264337593543950335")]
+    [InlineData("-79228162514264337593543950335")]
+    public void Constructor_RejectsAmountsOutsideStorageCapacity(
+        string input)
+    {
+        decimal amount = decimal.Parse(
+            input,
+            System.Globalization.CultureInfo.InvariantCulture);
+
+        var exception =
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => CreateLegacy(amount));
+
+        Assert.Equal("ledgerBalance", exception.ParamName);
+    }
+
+    [Theory]
+    [InlineData("USD", "100.25", 2)]
+    [InlineData("EUR", "-100.25", 2)]
+    [InlineData("JPY", "100", 0)]
+    [InlineData("KWD", "100.125", 3)]
+    public void Create_PreservesExplicitCurrencyAndMoney(
+        string currencyCode,
+        string input,
+        int minorUnitDigits)
+    {
+        decimal amount = decimal.Parse(
+            input,
+            System.Globalization.CultureInfo.InvariantCulture);
+
+        Currency currency =
+            Currency.Resolve(currencyCode, Timestamp);
+
+        Money balance = Money.Create(amount, currency);
+
+        var evidence = CreateTyped(balance);
+
+        Assert.Same(currency, evidence.Currency);
+        Assert.Same(balance, evidence.LedgerBalanceAmount);
+
+        Assert.Equal(currencyCode, evidence.CurrencyCode);
+        Assert.Equal(currency.CurrencyId, evidence.CurrencyId);
+
+        Assert.Equal(
+            minorUnitDigits,
+            evidence.Currency.MinorUnitDigits);
+
+        Assert.Equal(amount, evidence.LedgerBalance);
+    }
+
+    [Fact]
+    public void Create_PreservesEquivalentCurrencyDefinition()
+    {
+        Currency first =
+            Currency.CreateUsd(Timestamp);
+
+        Currency second =
+            Currency.CreateUsd(Timestamp.AddDays(-30));
+
+        Money balance = Money.Zero(second);
+
+        var evidence = CreateTyped(balance);
+
+        Assert.NotSame(first, second);
+        Assert.True(first.HasSameDefinition(second));
+
+        Assert.Same(second, evidence.Currency);
+
+        Assert.True(
+            Money.Zero(first).Equals(
+                evidence.LedgerBalanceAmount));
+    }
+
+    [Fact]
+    public void Create_RejectsMissingMoney()
+    {
+        var exception =
+            Assert.Throws<ArgumentNullException>(
+                () => CreateTyped(null!));
+
+        Assert.Equal(
+            "ledgerBalanceAmount",
+            exception.ParamName);
+    }
+
+    [Theory]
+    [InlineData(false, false, false, false, true, true, true)]
+    [InlineData(true, false, false, false, true, true, true)]
+    [InlineData(false, true, false, false, true, true, true)]
+    [InlineData(false, false, true, false, true, true, true)]
+    [InlineData(false, false, false, true, true, true, true)]
+    [InlineData(false, false, false, false, false, true, true)]
+    [InlineData(false, false, false, false, true, false, true)]
+    [InlineData(false, false, false, false, true, true, false)]
+    [InlineData(true, true, true, true, false, false, false)]
+    public void Construction_PreservesEveryFinancialClearanceFlag(
+        bool pending,
+        bool obligations,
+        bool holds,
+        bool funding,
+        bool settlement,
+        bool complete,
+        bool verified)
+    {
+        Money zero = Money.Zero(
+            Currency.CreateUsd(Timestamp));
+
+        var typed = AccountClosureFinancialClearance.Create(
+            AccountId,
+            Timestamp,
+            zero,
+            pending,
+            obligations,
+            holds,
+            funding,
+            settlement,
+            complete,
+            verified);
+
+        var legacy = new AccountClosureFinancialClearance(
+            AccountId,
+            Timestamp,
+            0m,
+            pending,
+            obligations,
+            holds,
+            funding,
+            settlement,
+            complete,
+            verified);
+
+        foreach (var evidence in new[] { typed, legacy })
+        {
+            Assert.Equal(
+                pending,
+                evidence.HasPendingFinancialTransactions);
+
+            Assert.Equal(
+                obligations,
+                evidence.HasUnresolvedFinancialObligations);
+
+            Assert.Equal(
+                holds,
+                evidence.HasUnresolvedMonetaryHolds);
+
+            Assert.Equal(
+                funding,
+                evidence.HasOutstandingFundingArrangements);
+
+            Assert.Equal(
+                settlement,
+                evidence.RequiredExternalSettlementsConfirmed);
+
+            Assert.Equal(complete, evidence.IsComplete);
+            Assert.Equal(verified, evidence.IsVerified);
+
+            Assert.Equal(0m, evidence.LedgerBalance);
+        }
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(-1L)]
+    [InlineData(long.MinValue)]
+    public void Create_RejectsInvalidAccountIdentity(
+        long accountId)
+    {
+        Money zero = Money.Zero(
+            Currency.CreateUsd(Timestamp));
+
+        var exception =
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => AccountClosureFinancialClearance.Create(
+                    accountId,
+                    Timestamp,
+                    zero,
+                    false,
+                    false,
+                    false,
+                    false,
+                    true,
+                    true,
+                    true));
+
+        Assert.Equal("accountId", exception.ParamName);
+    }
+
+    [Fact]
+    public void Create_RejectsMinimumVerificationTimestamp()
+    {
+        Money zero = Money.Zero(
+            Currency.CreateUsd(Timestamp));
+
+        var exception =
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => AccountClosureFinancialClearance.Create(
+                    AccountId,
+                    DateTimeOffset.MinValue,
+                    zero,
+                    false,
+                    false,
+                    false,
+                    false,
+                    true,
+                    true,
+                    true));
+
+        Assert.Equal("verifiedAt", exception.ParamName);
+    }
+
+    [Theory]
+    [InlineData(-8)]
+    [InlineData(0)]
+    [InlineData(8)]
+    [InlineData(14)]
+    public void Create_NormalizesVerificationTimestampToUtc(
+        int offsetHours)
+    {
+        DateTimeOffset input = new(
+            2026, 12, 18, 12, 0, 0,
+            TimeSpan.FromHours(offsetHours));
+
+        Money zero = Money.Zero(
+            Currency.CreateUsd(Timestamp));
+
+        var evidence = AccountClosureFinancialClearance.Create(
+            long.MaxValue,
+            input,
+            zero,
+            false,
+            false,
+            false,
+            false,
+            true,
+            true,
+            true);
+
+        Assert.Equal(long.MaxValue, evidence.AccountId);
+        Assert.Equal(input.ToUniversalTime(), evidence.VerifiedAt);
+        Assert.Equal(TimeSpan.Zero, evidence.VerifiedAt.Offset);
+    }
+
+    [Fact]
+    public void Evidence_ExposesOnlyReadOnlyProperties()
+    {
+        Type type = typeof(AccountClosureFinancialClearance);
+
+        Assert.True(type.IsSealed);
+
+        var properties = type.GetProperties();
+
+        Assert.Equal(14, properties.Length);
+
+        Assert.All(
+            properties,
+            property => Assert.False(property.CanWrite));
+
+        Assert.Equal(
+            typeof(Money),
+            type.GetProperty(
+                "LedgerBalanceAmount")!.PropertyType);
+
+        Assert.Equal(
+            typeof(decimal),
+            type.GetProperty(
+                "LedgerBalance")!.PropertyType);
+
+        Assert.Equal(
+            typeof(Currency),
+            type.GetProperty("Currency")!.PropertyType);
+    }
+
+    [Fact]
+    public void Evidence_HasNoIndependentDecimalBackingFields()
+    {
+        var fields = typeof(AccountClosureFinancialClearance)
+            .GetFields(
+                System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.Public |
+                System.Reflection.BindingFlags.NonPublic);
+
+        Assert.DoesNotContain(
+            fields,
+            field => field.FieldType == typeof(decimal));
+
+        Assert.All(
+            fields,
+            field => Assert.True(field.IsInitOnly));
+    }
+
+    [Fact]
+    public void Evidence_HasOnlyApprovedConstructionContracts()
+    {
+        Type type = typeof(AccountClosureFinancialClearance);
+
+        var constructor = Assert.Single(
+            type.GetConstructors());
+
+        Assert.Equal(
+            new[]
+            {
+                typeof(long),
+                typeof(DateTimeOffset),
+                typeof(decimal),
+                typeof(bool),
+                typeof(bool),
+                typeof(bool),
+                typeof(bool),
+                typeof(bool),
+                typeof(bool),
+                typeof(bool)
+            },
+            constructor.GetParameters()
+                .Select(parameter => parameter.ParameterType)
+                .ToArray());
+
+        var factory = Assert.Single(
+            type.GetMethods(
+                System.Reflection.BindingFlags.Public |
+                System.Reflection.BindingFlags.Static |
+                System.Reflection.BindingFlags.DeclaredOnly));
+
+        Assert.Equal("Create", factory.Name);
+        Assert.Equal(type, factory.ReturnType);
+
+        Assert.Equal(
+            new[]
+            {
+                typeof(long),
+                typeof(DateTimeOffset),
+                typeof(Money),
+                typeof(bool),
+                typeof(bool),
+                typeof(bool),
+                typeof(bool),
+                typeof(bool),
+                typeof(bool),
+                typeof(bool)
+            },
+            factory.GetParameters()
+                .Select(parameter => parameter.ParameterType)
+                .ToArray());
+
+        Assert.All(
+            constructor.GetParameters()
+                .Concat(factory.GetParameters()),
+            parameter =>
+            {
+                Assert.False(parameter.IsOptional);
+                Assert.False(parameter.HasDefaultValue);
+                Assert.False(parameter.IsOut);
+                Assert.False(parameter.ParameterType.IsByRef);
+            });
+    }
+
+    [Fact]
+    public void Constructor_ValidatesIdentityBeforeMoney()
+    {
+        var exception =
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => new AccountClosureFinancialClearance(
+                    0L,
+                    Timestamp,
+                    0.001m,
+                    false,
+                    false,
+                    false,
+                    false,
+                    true,
+                    true,
+                    true));
+
+        Assert.Equal("accountId", exception.ParamName);
+    }
+
+    [Fact]
+    public void Constructor_ValidatesTimestampBeforeMoney()
+    {
+        var exception =
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => new AccountClosureFinancialClearance(
+                    AccountId,
+                    DateTimeOffset.MinValue,
+                    decimal.MaxValue,
+                    false,
+                    false,
+                    false,
+                    false,
+                    true,
+                    true,
+                    true));
+
+        Assert.Equal("verifiedAt", exception.ParamName);
+    }
+
+    [Fact]
+    public void Create_ValidatesIdentityBeforeMissingMoney()
+    {
+        var exception =
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => AccountClosureFinancialClearance.Create(
+                    0L,
+                    Timestamp,
+                    null!,
+                    false,
+                    false,
+                    false,
+                    false,
+                    true,
+                    true,
+                    true));
+
+        Assert.Equal("accountId", exception.ParamName);
+    }
+
+    [Fact]
+    public void Create_ValidatesTimestampBeforeMissingMoney()
+    {
+        var exception =
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => AccountClosureFinancialClearance.Create(
+                    AccountId,
+                    DateTimeOffset.MinValue,
+                    null!,
+                    false,
+                    false,
+                    false,
+                    false,
+                    true,
+                    true,
+                    true));
+
+        Assert.Equal("verifiedAt", exception.ParamName);
+    }
+
+    private static AccountClosureFinancialClearance CreateLegacy(
+        decimal balance)
+    {
+        return new AccountClosureFinancialClearance(
+            AccountId,
+            Timestamp,
+            balance,
+            false,
+            false,
+            false,
+            false,
+            true,
+            true,
+            true);
+    }
+
+    private static AccountClosureFinancialClearance CreateTyped(
+        Money balance)
+    {
+        return AccountClosureFinancialClearance.Create(
+            AccountId,
+            Timestamp,
+            balance,
+            false,
+            false,
+            false,
+            false,
+            true,
+            true,
+            true);
+    }
+}
