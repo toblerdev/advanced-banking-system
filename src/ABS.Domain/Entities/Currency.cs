@@ -108,6 +108,29 @@ public sealed class Currency
         UpdatedAt = utcUpdatedAt;
     }
 
+    public static Currency Reconstitute(
+        long currencyId,
+        string currencyCode,
+        string currencyNumericCode,
+        string currencyName,
+        int minorUnitDigits,
+        bool isSupported,
+        bool isActive,
+        DateTimeOffset createdAt,
+        DateTimeOffset updatedAt)
+    {
+        return new Currency(
+            currencyId,
+            currencyCode,
+            currencyNumericCode,
+            currencyName,
+            minorUnitDigits,
+            isSupported,
+            isActive,
+            createdAt,
+            updatedAt);
+    }
+
     public static Currency CreateUsd(
         DateTimeOffset timestamp)
     {
