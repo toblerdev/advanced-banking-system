@@ -354,6 +354,227 @@ public sealed class AccountProduct
         return product;
     }
 
+    // Persistence reconstruction using authoritative currency metadata.
+    public static AccountProduct Reconstitute(
+        long accountProductId,
+        long accountTypeId,
+        string productCode,
+        string description,
+        Currency currency,
+        DateTimeOffset effectiveFrom,
+        DateTimeOffset createdAt,
+        DateTimeOffset updatedAt,
+        int? maxJointOwners,
+        int? maxCoBorrowers,
+        bool? dormancyEnabled,
+        int? dormancyThresholdDays,
+        bool? allowDormantDeposits,
+        bool? requireDormancyReactivation,
+        decimal minimumOpeningDeposit,
+        decimal minimumBalance,
+        bool allowOverdraft,
+        bool allowIndividualCustomers,
+        bool allowOrganizationCustomers,
+        bool isAssignable)
+    {
+        if (accountProductId <=
+            AccountProductConstants.UnassignedAccountProductId)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(accountProductId),
+                "An existing account product must have a positive ID.");
+        }
+
+        DateTimeOffset utcEffectiveFrom =
+            effectiveFrom.ToUniversalTime();
+
+        DateTimeOffset utcCreatedAt =
+            createdAt.ToUniversalTime();
+
+        DateTimeOffset utcUpdatedAt =
+            updatedAt.ToUniversalTime();
+
+        if (utcUpdatedAt < utcCreatedAt)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(updatedAt),
+                "UpdatedAt cannot precede CreatedAt.");
+        }
+
+        if (utcEffectiveFrom < utcCreatedAt)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(effectiveFrom),
+                "EffectiveFrom cannot precede CreatedAt.");
+        }
+
+        AccountProduct product = CreateWithCurrency(
+            accountTypeId,
+            productCode,
+            description,
+            currency,
+            utcCreatedAt,
+            maxJointOwners,
+            maxCoBorrowers,
+            dormancyEnabled,
+            dormancyThresholdDays,
+            allowDormantDeposits,
+            requireDormancyReactivation,
+            minimumOpeningDeposit,
+            minimumBalance,
+            allowOverdraft,
+            allowIndividualCustomers,
+            allowOrganizationCustomers,
+            isAssignable);
+
+        product.AccountProductId = accountProductId;
+        product.EffectiveFrom = utcEffectiveFrom;
+        product.CreatedAt = utcCreatedAt;
+        product.UpdatedAt = utcUpdatedAt;
+
+        return product;
+    }
+
+    private static AccountProduct CreateWithCurrency(
+        long accountTypeId,
+        string productCode,
+        string description,
+        Currency currency,
+        DateTimeOffset timestamp,
+        int? maxJointOwners = null,
+        int? maxCoBorrowers = null,
+        bool? dormancyEnabled = null,
+        int? dormancyThresholdDays = null,
+        bool? allowDormantDeposits = null,
+        bool? requireDormancyReactivation = null,
+        decimal minimumOpeningDeposit = 0.00m,
+        decimal minimumBalance = 0.00m,
+        bool allowOverdraft = false,
+        bool allowIndividualCustomers = true,
+        bool allowOrganizationCustomers = false,
+        bool isAssignable = true)
+    {
+        if (accountTypeId != AccountTypeConstants.CheckingId &&
+            accountTypeId != AccountTypeConstants.SavingsId)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(accountTypeId),
+                "Only checking and savings account types are supported.");
+        }
+
+        string validatedProductCode =
+            ValidateProductCode(productCode);
+
+        string validatedDescription =
+            StringValidator.ValidateRequired(
+                description,
+                AccountProductConstants.DescriptionMaxLength,
+                nameof(description));
+
+        ArgumentNullException.ThrowIfNull(currency);
+
+        if (!string.Equals(
+                currency.CurrencyCode,
+                AccountProductConstants.SupportedCurrencyCode,
+                StringComparison.Ordinal))
+        {
+            throw new ArgumentException(
+                "Only USD currency is supported.",
+                nameof(currency));
+        }
+
+        if (maxJointOwners is < 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(maxJointOwners),
+                "Maximum joint owners cannot be negative.");
+        }
+
+        if (maxCoBorrowers is < 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(maxCoBorrowers),
+                "Maximum co-borrowers cannot be negative.");
+        }
+
+        if (dormancyThresholdDays is <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(dormancyThresholdDays),
+                "Dormancy threshold must be greater than zero.");
+        }
+
+        if (minimumOpeningDeposit < 0.00m)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(minimumOpeningDeposit),
+                "Minimum opening deposit cannot be negative.");
+        }
+
+        if (minimumBalance < 0.00m)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(minimumBalance),
+                "Minimum balance cannot be negative.");
+        }
+
+        if (allowOverdraft)
+        {
+            throw new ArgumentException(
+                "Overdraft processing is not currently supported.",
+                nameof(allowOverdraft));
+        }
+
+        if (allowOrganizationCustomers)
+        {
+            throw new ArgumentException(
+                "Organization customer onboarding is not currently supported.",
+                nameof(allowOrganizationCustomers));
+        }
+
+        DateTimeOffset utcTimestamp =
+            timestamp.ToUniversalTime();
+
+        if (!currency.IsSupported || !currency.IsActive)
+        {
+            throw new ArgumentException(
+                "The currency is not supported for operational products.",
+                nameof(currency));
+        }
+
+        Money validatedMinimumOpeningDeposit =
+            CreateMonetaryRequirement(
+                minimumOpeningDeposit,
+                currency,
+                nameof(minimumOpeningDeposit));
+
+        Money validatedMinimumBalance =
+            CreateMonetaryRequirement(
+                minimumBalance,
+                currency,
+                nameof(minimumBalance));
+
+        return new AccountProduct(
+            AccountProductConstants.UnassignedAccountProductId,
+            accountTypeId,
+            validatedProductCode,
+            validatedDescription,
+            currency,
+            maxJointOwners,
+            maxCoBorrowers,
+            dormancyEnabled,
+            dormancyThresholdDays,
+            allowDormantDeposits,
+            requireDormancyReactivation,
+            validatedMinimumOpeningDeposit,
+            validatedMinimumBalance,
+            allowOverdraft,
+            allowIndividualCustomers,
+            allowOrganizationCustomers,
+            isAssignable,
+            utcTimestamp);
+    }
+
     private static Money CreateMonetaryRequirement(
         decimal amount,
         Currency currency,

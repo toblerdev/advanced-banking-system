@@ -164,7 +164,7 @@ public class ReferenceEntityIntegrityTests
         "CreateChecking", "CreateSavings")]
     [InlineData(typeof(AccountStatus))]
     [InlineData(typeof(Currency),
-        "CreateUsd", "Resolve")]
+        "CreateUsd", "Reconstitute", "Resolve")]
     public void ReferenceEntity_ExposesOnlyApprovedStaticMethods(
         Type entityType,
         params string[] expectedNames)
