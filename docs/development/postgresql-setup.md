@@ -274,18 +274,21 @@ remain.
 
 ## 7. Database Security Model
 
-The local development environment uses two database roles.
+The local development environment uses three database roles.
 
 | Role | Responsibility |
 |---|---|
-| Local administrator | Database ownership, schema management and migrations |
+| Local administrator | Database administration and role provisioning |
+| abs_migrator | Database migrations, schema ownership and management |
 | abs_app | Restricted application data access |
 
 The application role must not have administrative privileges
 or permission to modify database schemas.
 
-A dedicated migration role is deferred until cloud deployment
-or production hardening.
+The dedicated migration role was introduced under ABS-26.
+
+See `docs/development/abs-26-migration-deployment.md`
+for migration deployment and runtime permission details.
 
 
 ## 8. Create the Application Role
@@ -1074,14 +1077,17 @@ Existing health endpoint behavior remains unchanged.
 The restricted application role must not perform
 database migrations or schema modifications.
 
-Local database migrations will use the authorized
-administrative connection.
+Local database migrations use the dedicated
+`abs_migrator` role, introduced under ABS-26.
 
-Dedicated migration credentials will be introduced
-during deployment and production security hardening.
+The local administrator manages role provisioning.
 
 Runtime application credentials must remain separate
 from administrative and migration credentials.
+
+See `docs/development/abs-26-migration-deployment.md`
+for the approved migration deployment procedure.
+
 
 ### 19.5 Database Isolation
 
