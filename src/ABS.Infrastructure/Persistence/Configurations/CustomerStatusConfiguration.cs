@@ -1,3 +1,4 @@
+using ABS.Domain.Entities;
 using ABS.Infrastructure.Persistence.Models.Customer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -45,5 +46,21 @@ public sealed class CustomerStatusConfiguration
             .HasColumnName("description")
             .HasColumnType("character varying(100)")
             .IsRequired();
+
+        // ABS-126: System-defined customer statuses.
+        builder.HasData(
+            new[]
+            {
+                CustomerStatus.Pending,
+                CustomerStatus.Active,
+                CustomerStatus.Inactive,
+                CustomerStatus.Deceased
+            }.Select(status => new CustomerStatusRecord
+            {
+                CustomerStatusId = status.CustomerStatusId,
+                CustomerStatusCode = status.CustomerStatusCode,
+                Description = status.Description
+            })
+        );
     }
 }
