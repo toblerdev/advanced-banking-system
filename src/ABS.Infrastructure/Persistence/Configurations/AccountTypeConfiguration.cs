@@ -1,3 +1,4 @@
+using ABS.Domain.Entities;
 using ABS.Infrastructure.Persistence.Models.Account;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -64,5 +65,26 @@ public sealed class AccountTypeConfiguration
             .HasColumnName("updated_at")
             .HasColumnType("timestamp(6) with time zone")
             .IsRequired();
+
+        // ABS-126: System-defined account types.
+        // Fixed UTC baseline ensures deterministic migration seed values.
+        DateTimeOffset seedTimestamp =
+            new(2026, 12, 21, 0, 0, 0, TimeSpan.Zero);
+
+        builder.HasData(
+            new[]
+            {
+                AccountType.CreateChecking(seedTimestamp),
+                AccountType.CreateSavings(seedTimestamp)
+            }.Select(type => new AccountTypeRecord
+            {
+                AccountTypeId = type.AccountTypeId,
+                AccountTypeCode = type.AccountTypeCode,
+                Description = type.Description,
+                IsAssignable = type.IsAssignable,
+                CreatedAt = type.CreatedAt,
+                UpdatedAt = type.UpdatedAt
+            })
+        );
     }
 }

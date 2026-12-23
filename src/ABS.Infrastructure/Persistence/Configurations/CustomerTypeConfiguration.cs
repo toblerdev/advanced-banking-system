@@ -1,3 +1,4 @@
+using ABS.Domain.Entities;
 using ABS.Infrastructure.Persistence.Models.Customer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -50,5 +51,24 @@ public sealed class CustomerTypeConfiguration
             .HasColumnName("is_assignable")
             .HasColumnType("boolean")
             .IsRequired();
+
+        // ABS-126: System-defined customer types.
+        // Organization is not assignable in the initial release.
+        builder.HasData(
+            new CustomerTypeRecord
+            {
+                CustomerTypeId = CustomerType.Individual.CustomerTypeId,
+                CustomerTypeCode = CustomerType.Individual.CustomerTypeCode,
+                Description = CustomerType.Individual.Description,
+                IsAssignable = CustomerType.Individual.IsAssignable
+            },
+            new CustomerTypeRecord
+            {
+                CustomerTypeId = CustomerType.Organization.CustomerTypeId,
+                CustomerTypeCode = CustomerType.Organization.CustomerTypeCode,
+                Description = CustomerType.Organization.Description,
+                IsAssignable = CustomerType.Organization.IsAssignable
+            }
+        );
     }
 }

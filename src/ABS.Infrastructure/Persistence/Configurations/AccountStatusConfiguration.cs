@@ -1,3 +1,4 @@
+using ABS.Domain.Entities;
 using ABS.Infrastructure.Persistence.Models.Account;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -45,5 +46,22 @@ public sealed class AccountStatusConfiguration
             .HasColumnName("description")
             .HasColumnType("character varying(100)")
             .IsRequired();
+
+        // ABS-126: System-defined account statuses.
+        builder.HasData(
+            new[]
+            {
+                AccountStatus.Pending,
+                AccountStatus.Open,
+                AccountStatus.Dormant,
+                AccountStatus.Closed,
+                AccountStatus.Cancelled
+            }.Select(status => new AccountStatusRecord
+            {
+                AccountStatusId = status.AccountStatusId,
+                AccountStatusCode = status.AccountStatusCode,
+                Description = status.Description
+            })
+        );
     }
 }
