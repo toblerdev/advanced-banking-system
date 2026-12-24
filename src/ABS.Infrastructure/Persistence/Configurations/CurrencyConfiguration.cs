@@ -95,5 +95,19 @@ public sealed class CurrencyConfiguration
             .HasColumnName("updated_at")
             .HasColumnType("timestamp(6) with time zone")
             .IsRequired();
+
+        // Permanent reference data: approved ABS-25 USD definition.
+        builder.HasData(new CurrencyRecord
+        {
+            CurrencyId = CurrencyConstants.UsdId,
+            CurrencyCode = CurrencyConstants.UsdCode,
+            CurrencyNumericCode = CurrencyConstants.UsdNumericCode,
+            CurrencyName = CurrencyConstants.UsdName,
+            MinorUnitDigits = CurrencyConstants.UsdMinorUnitDigits,
+            IsSupported = true,
+            IsActive = true,
+            CreatedAt = new DateTimeOffset(2026, 12, 24, 0, 0, 0, TimeSpan.Zero),
+            UpdatedAt = new DateTimeOffset(2026, 12, 24, 0, 0, 0, TimeSpan.Zero)
+        });
     }
 }

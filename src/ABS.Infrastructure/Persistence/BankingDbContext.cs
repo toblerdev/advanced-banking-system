@@ -21,6 +21,9 @@ public sealed class BankingDbContext : DbContext
     public DbSet<CurrencyRecord> Currencies =>
         Set<CurrencyRecord>();
 
+    public DbSet<SyntheticDataAuthorizationRecord> SyntheticDataAuthorizations =>
+        Set<SyntheticDataAuthorizationRecord>();
+
     public DbSet<BankConfigurationRecord> BankConfigurations =>
         Set<BankConfigurationRecord>();
 
