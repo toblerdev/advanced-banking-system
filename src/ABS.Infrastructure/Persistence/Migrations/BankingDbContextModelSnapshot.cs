@@ -816,6 +816,52 @@ namespace ABS.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_currencies_timestamp_order", "updated_at >= created_at");
                         });
+
+                    b.HasData(
+                        new
+                        {
+                            CurrencyId = 1L,
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 24, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            CurrencyCode = "USD",
+                            CurrencyName = "US Dollar",
+                            CurrencyNumericCode = "840",
+                            IsActive = true,
+                            IsSupported = true,
+                            MinorUnitDigits = (short)2,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 12, 24, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
+                        });
+                });
+
+            modelBuilder.Entity("ABS.Infrastructure.Persistence.Models.Configuration.SyntheticDataAuthorizationRecord", b =>
+                {
+                    b.Property<string>("DatasetCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("dataset_code");
+
+                    b.Property<DateTimeOffset>("AuthorizedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("authorized_at");
+
+                    b.Property<string>("AuthorizedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("authorized_by");
+
+                    b.Property<bool>("IsAuthorized")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_authorized");
+
+                    b.HasKey("DatasetCode")
+                        .HasName("pk_synthetic_data_authorizations");
+
+                    b.ToTable("synthetic_data_authorizations", "configuration", t =>
+                        {
+                            t.HasCheckConstraint("ck_synthetic_authorizations_authorized_by", "length(btrim(authorized_by)) > 0");
+
+                            t.HasCheckConstraint("ck_synthetic_authorizations_dataset_code", "dataset_code ~ '^[A-Z0-9_]{1,50}$'");
+                        });
                 });
 
             modelBuilder.Entity("ABS.Infrastructure.Persistence.Models.Customer.CustomerRecord", b =>
