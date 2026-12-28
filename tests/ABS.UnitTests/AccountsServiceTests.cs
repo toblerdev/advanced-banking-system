@@ -19,9 +19,9 @@ public class AccountsServiceTests
     }
 
     [Fact]
-    public void GetAllAccounts_ReturnsSeededAccounts()
+    public async Task GetAllAccounts_ReturnsSeededAccounts()
     {
-        var accounts = _accountsService.GetAllAccounts();
+        var accounts = await _accountsService.GetAllAccountsAsync();
 
         Assert.NotNull(accounts);
         Assert.Equal(2, accounts.Count);
@@ -30,13 +30,13 @@ public class AccountsServiceTests
     [Theory]
     [InlineData(1001L, "Checking", 2500)]
     [InlineData(1002L, "Savings", 5000)]
-    public void GetAccountById_ExistingId_ReturnsCorrectAccount(
+    public async Task GetAccountById_ExistingId_ReturnsCorrectAccount(
         long accountId,
         string accountType,
         int expectedBalance)
     {
         var account =
-            _accountsService.GetAccountById(accountId);
+            await _accountsService.GetAccountByIdAsync(accountId);
 
         Assert.NotNull(account);
         Assert.Equal(accountId, account.AccountId);
@@ -47,7 +47,7 @@ public class AccountsServiceTests
     [Theory]
     [InlineData(1001L, "0000010001", 101L, 1L, "BASIC_CHECKING")]
     [InlineData(1002L, "0000010002", 102L, 2L, "BASIC_SAVINGS")]
-    public void GetAccountById_SeededAccount_ReturnsCorrectProduct(
+    public async Task GetAccountById_SeededAccount_ReturnsCorrectProduct(
         long accountId,
         string accountNumber,
         long accountProductId,
@@ -55,7 +55,7 @@ public class AccountsServiceTests
         string productCode)
     {
         var account =
-            _accountsService.GetAccountById(accountId);
+            await _accountsService.GetAccountByIdAsync(accountId);
 
         Assert.NotNull(account);
 
@@ -71,11 +71,11 @@ public class AccountsServiceTests
     [Theory]
     [InlineData(1001L)]
     [InlineData(1002L)]
-    public void GetAccountById_SeededAccount_HasOpenStatus(
+    public async Task GetAccountById_SeededAccount_HasOpenStatus(
         long accountId)
     {
         var account =
-            _accountsService.GetAccountById(accountId);
+            await _accountsService.GetAccountByIdAsync(accountId);
 
         Assert.NotNull(account);
 
@@ -89,11 +89,11 @@ public class AccountsServiceTests
     [Theory]
     [InlineData(1001L)]
     [InlineData(1002L)]
-    public void GetAccountById_SeededAccount_HasValidAuditFields(
+    public async Task GetAccountById_SeededAccount_HasValidAuditFields(
         long accountId)
     {
         var account =
-            _accountsService.GetAccountById(accountId);
+            await _accountsService.GetAccountByIdAsync(accountId);
 
         Assert.NotNull(account);
 
@@ -125,11 +125,11 @@ public class AccountsServiceTests
     [InlineData(3000000000L)]
     [InlineData(long.MaxValue)]
     [InlineData(long.MinValue)]
-    public void GetAccountById_NonexistentId_ReturnsNull(
+    public async Task GetAccountById_NonexistentId_ReturnsNull(
         long accountId)
     {
         var account =
-            _accountsService.GetAccountById(accountId);
+            await _accountsService.GetAccountByIdAsync(accountId);
 
         Assert.Null(account);
     }
@@ -138,7 +138,7 @@ public class AccountsServiceTests
     [InlineData(2147483648L)]
     [InlineData(3000000000L)]
     [InlineData(long.MaxValue)]
-    public void GetAccountById_Existing64BitId_ReturnsCorrectAccount(
+    public async Task GetAccountById_Existing64BitId_ReturnsCorrectAccount(
         long accountId)
     {
         var expectedAccount =
@@ -150,7 +150,7 @@ public class AccountsServiceTests
 
         var service = new AccountsService(repository);
 
-        var account = service.GetAccountById(accountId);
+        var account = await service.GetAccountByIdAsync(accountId);
 
         Assert.NotNull(account);
         Assert.Equal(accountId, account.AccountId);
@@ -161,12 +161,12 @@ public class AccountsServiceTests
     [InlineData("Checking", 2500)]
     [InlineData("Savings", 5000)]
     [InlineData("Mortgage", 0)]
-    public void GetTotalBalanceByAccountType_ValidInput_ReturnsTotal(
+    public async Task GetTotalBalanceByAccountType_ValidInput_ReturnsTotal(
         string accountType,
         int expectedBalance)
     {
         var totalBalance =
-            _accountsService.GetTotalBalanceByAccountType(
+            await _accountsService.GetTotalBalanceByAccountTypeAsync(
                 accountType);
 
         Assert.Equal((decimal)expectedBalance, totalBalance);
@@ -176,12 +176,12 @@ public class AccountsServiceTests
     [InlineData("")]
     [InlineData(" ")]
     [InlineData(null)]
-    public void GetTotalBalanceByAccountType_InvalidInput_ThrowsArgumentException(
+    public async Task GetTotalBalanceByAccountType_InvalidInput_ThrowsArgumentException(
         string? accountType)
     {
-        Assert.Throws<ArgumentException>(
+        await Assert.ThrowsAsync<ArgumentException>(
             () => _accountsService
-                .GetTotalBalanceByAccountType(accountType!));
+                .GetTotalBalanceByAccountTypeAsync(accountType!));
     }
 
     private sealed class TestAccountRepository
@@ -194,24 +194,31 @@ public class AccountsServiceTests
             _account = account;
         }
 
-        public IReadOnlyList<BankAccount> GetAllAccounts()
+        public Task<IReadOnlyList<BankAccount>> GetAllAccountsAsync(
+            CancellationToken cancellationToken = default)
         {
-            return new[] { _account };
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<IReadOnlyList<BankAccount>>(
+                new[] { _account });
         }
 
-        public BankAccount? GetAccountById(long accountId)
+        public Task<BankAccount?> GetAccountByIdAsync(
+            long accountId,
+            CancellationToken cancellationToken = default)
         {
-            return _account.AccountId == accountId
-                ? _account
-                : null;
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<BankAccount?>(
+                _account.AccountId == accountId ? _account : null);
         }
 
-        public decimal GetTotalBalanceByAccountType(
-            string accountType)
+        public Task<decimal> GetTotalBalanceByAccountTypeAsync(
+            string accountType,
+            CancellationToken cancellationToken = default)
         {
-            return _account.AccountType == accountType
-                ? _account.Balance
-                : 0.00m;
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(
+                _account.AccountType == accountType
+                    ? _account.Balance : 0.00m);
         }
     }
 }
@@ -227,9 +234,9 @@ public sealed class AccountsServiceMonetaryTests
             _repository);
     }
 
-    private BankAccount GetAccount(long accountId)
+    private async Task<BankAccount> GetAccount(long accountId)
     {
-        return _repository.GetAccountById(accountId)
+        return await _repository.GetAccountByIdAsync(accountId)
             ?? throw new InvalidOperationException(
                 "Expected seeded account was not found.");
     }
@@ -265,19 +272,19 @@ public sealed class AccountsServiceMonetaryTests
 
     [Theory]
     [MemberData(nameof(AccountTypeTotals))]
-    public void Repository_ReturnsExpectedMonetaryTotal(
+    public async Task Repository_ReturnsExpectedMonetaryTotal(
         string accountType,
         decimal expected)
     {
         Assert.Equal(
             expected,
-            _repository.GetTotalBalanceByAccountType(
+            await _repository.GetTotalBalanceByAccountTypeAsync(
                 accountType));
     }
 
     [Theory]
     [MemberData(nameof(AccountTypeTotals))]
-    public void Service_ReturnsExpectedMonetaryTotal(
+    public async Task Service_ReturnsExpectedMonetaryTotal(
         string accountType,
         decimal expected)
     {
@@ -285,7 +292,7 @@ public sealed class AccountsServiceMonetaryTests
 
         Assert.Equal(
             expected,
-            service.GetTotalBalanceByAccountType(
+            await service.GetTotalBalanceByAccountTypeAsync(
                 accountType));
     }
 
@@ -303,48 +310,48 @@ public sealed class AccountsServiceMonetaryTests
 
     [Theory]
     [MemberData(nameof(ValidDeposits))]
-    public void CheckingDeposit_UpdatesExactTotal(
+    public async Task CheckingDeposit_UpdatesExactTotal(
         decimal amount)
     {
-        var account = GetAccount(1001L);
+        var account = await GetAccount(1001L);
 
         Deposit(account, amount);
 
         Assert.Equal(
             2500.00m + amount,
-            _repository.GetTotalBalanceByAccountType(
+            await _repository.GetTotalBalanceByAccountTypeAsync(
                 "Checking"));
 
         Assert.Equal(
             5000.00m,
-            _repository.GetTotalBalanceByAccountType(
+            await _repository.GetTotalBalanceByAccountTypeAsync(
                 "Savings"));
     }
 
     [Theory]
     [MemberData(nameof(ValidDeposits))]
-    public void SavingsDeposit_UpdatesExactTotal(
+    public async Task SavingsDeposit_UpdatesExactTotal(
         decimal amount)
     {
-        var account = GetAccount(1002L);
+        var account = await GetAccount(1002L);
 
         Deposit(account, amount);
 
         Assert.Equal(
             5000.00m + amount,
-            _repository.GetTotalBalanceByAccountType(
+            await _repository.GetTotalBalanceByAccountTypeAsync(
                 "Savings"));
 
         Assert.Equal(
             2500.00m,
-            _repository.GetTotalBalanceByAccountType(
+            await _repository.GetTotalBalanceByAccountTypeAsync(
                 "Checking"));
     }
 
     [Fact]
-    public void MultipleFractionalDeposits_AggregateExactly()
+    public async Task MultipleFractionalDeposits_AggregateExactly()
     {
-        var account = GetAccount(1001L);
+        var account = await GetAccount(1001L);
 
         Deposit(account, 0.10m);
         Deposit(account, 0.20m);
@@ -352,33 +359,33 @@ public sealed class AccountsServiceMonetaryTests
 
         Assert.Equal(
             2500.33m,
-            CreateService().GetTotalBalanceByAccountType(
+            await CreateService().GetTotalBalanceByAccountTypeAsync(
                 "Checking"));
     }
 
     [Fact]
-    public void DepositsAcrossAccountTypes_RemainIsolated()
+    public async Task DepositsAcrossAccountTypes_RemainIsolated()
     {
-        Deposit(GetAccount(1001L), 12.34m);
-        Deposit(GetAccount(1002L), 56.78m);
+        Deposit(await GetAccount(1001L), 12.34m);
+        Deposit(await GetAccount(1002L), 56.78m);
 
         var service = CreateService();
 
         Assert.Equal(
             2512.34m,
-            service.GetTotalBalanceByAccountType(
+            await service.GetTotalBalanceByAccountTypeAsync(
                 "Checking"));
 
         Assert.Equal(
             5056.78m,
-            service.GetTotalBalanceByAccountType(
+            await service.GetTotalBalanceByAccountTypeAsync(
                 "Savings"));
     }
 
     [Fact]
-    public void MaximumUsdBalance_AggregatesExactly()
+    public async Task MaximumUsdBalance_AggregatesExactly()
     {
-        var account = GetAccount(1001L);
+        var account = await GetAccount(1001L);
 
         const decimal maximum =
             999_999_999_999_999.99m;
@@ -387,14 +394,14 @@ public sealed class AccountsServiceMonetaryTests
 
         Assert.Equal(
             maximum,
-            CreateService().GetTotalBalanceByAccountType(
+            await CreateService().GetTotalBalanceByAccountTypeAsync(
                 "Checking"));
     }
 
     [Fact]
-    public void RepeatedAggregation_ReturnsIdenticalTotals()
+    public async Task RepeatedAggregation_ReturnsIdenticalTotals()
     {
-        Deposit(GetAccount(1001L), 0.37m);
+        Deposit(await GetAccount(1001L), 0.37m);
 
         var service = CreateService();
 
@@ -402,22 +409,22 @@ public sealed class AccountsServiceMonetaryTests
         {
             Assert.Equal(
                 2500.37m,
-                service.GetTotalBalanceByAccountType(
+                await service.GetTotalBalanceByAccountTypeAsync(
                     "Checking"));
         }
     }
 
     [Fact]
-    public void Aggregation_DoesNotMutateAccountState()
+    public async Task Aggregation_DoesNotMutateAccountState()
     {
-        var account = GetAccount(1001L);
+        var account = await GetAccount(1001L);
 
         var originalBalance = account.CurrentBalance;
         var originalCurrency = account.Currency;
         var originalUpdatedAt = account.UpdatedAt;
         var originalStatus = account.AccountStatusId;
 
-        _repository.GetTotalBalanceByAccountType(
+        await _repository.GetTotalBalanceByAccountTypeAsync(
             "Checking");
 
         Assert.Same(
@@ -449,10 +456,10 @@ public sealed class AccountsServiceMonetaryTests
 
     [Theory]
     [MemberData(nameof(InvalidDeposits))]
-    public void InvalidPrecisionDeposit_PreservesTotal(
+    public async Task InvalidPrecisionDeposit_PreservesTotal(
         decimal amount)
     {
-        var account = GetAccount(1001L);
+        var account = await GetAccount(1001L);
         var originalBalance = account.CurrentBalance;
         var originalUpdatedAt = account.UpdatedAt;
 
@@ -461,7 +468,7 @@ public sealed class AccountsServiceMonetaryTests
 
         Assert.Equal(
             2500.00m,
-            _repository.GetTotalBalanceByAccountType(
+            await _repository.GetTotalBalanceByAccountTypeAsync(
                 "Checking"));
 
         Assert.Same(
@@ -474,9 +481,9 @@ public sealed class AccountsServiceMonetaryTests
     }
 
     [Fact]
-    public void OverflowingDeposit_PreservesTotal()
+    public async Task OverflowingDeposit_PreservesTotal()
     {
-        var account = GetAccount(1001L);
+        var account = await GetAccount(1001L);
 
         const decimal maximum =
             999_999_999_999_999.99m;
@@ -491,7 +498,7 @@ public sealed class AccountsServiceMonetaryTests
 
         Assert.Equal(
             maximum,
-            _repository.GetTotalBalanceByAccountType(
+            await _repository.GetTotalBalanceByAccountTypeAsync(
                 "Checking"));
 
         Assert.Same(
@@ -504,22 +511,22 @@ public sealed class AccountsServiceMonetaryTests
     }
 
     [Fact]
-    public void SeparateRepositories_MaintainIndependentBalances()
+    public async Task SeparateRepositories_MaintainIndependentBalances()
     {
         var otherRepository =
             new ABS.Infrastructure.Repositories
                 .InMemoryAccountRepository();
 
-        Deposit(GetAccount(1001L), 25.50m);
+        Deposit(await GetAccount(1001L), 25.50m);
 
         Assert.Equal(
             2525.50m,
-            _repository.GetTotalBalanceByAccountType(
+            await _repository.GetTotalBalanceByAccountTypeAsync(
                 "Checking"));
 
         Assert.Equal(
             2500.00m,
-            otherRepository.GetTotalBalanceByAccountType(
+            await otherRepository.GetTotalBalanceByAccountTypeAsync(
                 "Checking"));
     }
 }

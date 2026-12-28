@@ -7,25 +7,34 @@ public class AccountsService(IAccountRepository accountRepository)
 {
     private readonly IAccountRepository _accountRepository = accountRepository;
 
-    public IReadOnlyList<BankAccount> GetAllAccounts()
+    public Task<IReadOnlyList<BankAccount>> GetAllAccountsAsync(
+        CancellationToken cancellationToken = default)
     {
-        return _accountRepository.GetAllAccounts();
+        return _accountRepository.GetAllAccountsAsync(cancellationToken);
     }
 
-    public BankAccount? GetAccountById(long accountId)
+    public Task<BankAccount?> GetAccountByIdAsync(
+        long accountId,
+        CancellationToken cancellationToken = default)
     {
-        return _accountRepository.GetAccountById(accountId);
+        return _accountRepository.GetAccountByIdAsync(
+            accountId,
+            cancellationToken);
     }
 
-    public decimal GetTotalBalanceByAccountType(string accountType)
+    public Task<decimal> GetTotalBalanceByAccountTypeAsync(
+        string accountType,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(accountType))
         {
-            throw new ArgumentException("Account type must be provided.");
+            throw new ArgumentException(
+                "Account type must be provided.",
+                nameof(accountType));
         }
 
-        return _accountRepository.GetTotalBalanceByAccountType(accountType);
-
+        return _accountRepository.GetTotalBalanceByAccountTypeAsync(
+            accountType,
+            cancellationToken);
     }
-
 }

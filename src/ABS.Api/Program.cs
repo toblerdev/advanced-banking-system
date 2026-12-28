@@ -11,8 +11,8 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
-builder.Services.AddSingleton<IAccountRepository, InMemoryAccountRepository>();
-builder.Services.AddSingleton<AccountsService>();
+builder.Services.AddScoped<IAccountRepository, InMemoryAccountRepository>();
+builder.Services.AddScoped<AccountsService>();
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
@@ -49,9 +49,10 @@ app.MapGet("/health",
 .Produces<string>(StatusCodes.Status200OK, "text/plain")
 .Produces<string>(StatusCodes.Status503ServiceUnavailable, "text/plain");
 
-app.MapGet("/api/accounts", (AccountsService service) =>
+app.MapGet("/api/accounts", async (AccountsService service, HttpContext httpContext) =>
 {
-    var accounts = service.GetAllAccounts();
+    var accounts = await service.GetAllAccountsAsync(
+        httpContext.RequestAborted);
 
     var response = accounts
         .Select(account => new AccountResponseDTO(
@@ -68,10 +69,12 @@ app.MapGet("/api/accounts", (AccountsService service) =>
 
 app.MapGet(
     "/api/accounts/{id:long}",
-    Results<Ok<AccountResponseDTO>, NotFound<string>>
-    (long id, AccountsService service) =>
+    async Task<Results<Ok<AccountResponseDTO>, NotFound<string>>>
+    (long id, AccountsService service, HttpContext httpContext) =>
     {
-        var account = service.GetAccountById(id);
+        var account = await service.GetAccountByIdAsync(
+            id,
+            httpContext.RequestAborted);
 
         if (account is null)
         {
@@ -91,13 +94,15 @@ app.MapGet(
 .WithSummary("Retrieve a bank account by its ID");
 
 app.MapGet("/api/accounts/total-balance",
-    Results<Ok<AccountTotalBalanceDTO>, BadRequest<string>>
-    (string accountType, AccountsService accountsService) =>
+    async Task<Results<Ok<AccountTotalBalanceDTO>, BadRequest<string>>>
+    (string accountType, AccountsService accountsService, HttpContext httpContext) =>
     {
         try
         {
-            var totalBalance = accountsService
-            .GetTotalBalanceByAccountType(accountType);
+            var totalBalance = await accountsService
+                .GetTotalBalanceByAccountTypeAsync(
+                    accountType,
+                    httpContext.RequestAborted);
 
             var response = new AccountTotalBalanceDTO
             (
