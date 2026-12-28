@@ -4,9 +4,14 @@ namespace ABS.Application.Interfaces;
 
 public interface IAccountRepository
 {
-    IReadOnlyList<BankAccount> GetAllAccounts();
+    Task<IReadOnlyList<BankAccount>> GetAllAccountsAsync(
+        CancellationToken cancellationToken = default);
 
-    BankAccount? GetAccountById(long accountId);
+    Task<BankAccount?> GetAccountByIdAsync(
+        long accountId,
+        CancellationToken cancellationToken = default);
 
-    decimal GetTotalBalanceByAccountType(string accountType);
+    Task<decimal> GetTotalBalanceByAccountTypeAsync(
+        string accountType,
+        CancellationToken cancellationToken = default);
 }

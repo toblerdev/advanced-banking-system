@@ -59,20 +59,30 @@ public class InMemoryAccountRepository : IAccountRepository
                 updatedAt: timestamp));
     }
 
-    public IReadOnlyList<BankAccount> GetAllAccounts()
+    public Task<IReadOnlyList<BankAccount>> GetAllAccountsAsync(
+        CancellationToken cancellationToken = default)
     {
-        return _accounts.AsReadOnly();
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<IReadOnlyList<BankAccount>>(
+            _accounts.AsReadOnly());
     }
 
-    public BankAccount? GetAccountById(long accountId)
+    public Task<BankAccount?> GetAccountByIdAsync(
+        long accountId,
+        CancellationToken cancellationToken = default)
     {
-        return _accounts.FirstOrDefault(
-            account => account.AccountId == accountId);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(
+            _accounts.FirstOrDefault(
+                account => account.AccountId == accountId));
     }
 
-    public decimal GetTotalBalanceByAccountType(
-        string accountType)
+    public Task<decimal> GetTotalBalanceByAccountTypeAsync(
+        string accountType,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         var balances = _accounts
             .Where(account => account.AccountType == accountType)
             .Select(account => account.CurrentBalance);
@@ -85,7 +95,7 @@ public class InMemoryAccountRepository : IAccountRepository
 
         // Preserve the existing repository contract until ABS-103.
         // Conversion must be exact or fail explicitly.
-        return total.ToDecimal();
+        return Task.FromResult(total.ToDecimal());
     }
 
     private static AccountProduct CreateSeedProduct(

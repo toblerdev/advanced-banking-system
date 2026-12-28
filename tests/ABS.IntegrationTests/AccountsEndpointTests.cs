@@ -432,24 +432,31 @@ public class AccountEndpointTests
             _account = account;
         }
 
-        public IReadOnlyList<BankAccount> GetAllAccounts()
+        public Task<IReadOnlyList<BankAccount>> GetAllAccountsAsync(
+            CancellationToken cancellationToken = default)
         {
-            return new[] { _account };
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<IReadOnlyList<BankAccount>>(
+                new[] { _account });
         }
 
-        public BankAccount? GetAccountById(long accountId)
+        public Task<BankAccount?> GetAccountByIdAsync(
+            long accountId,
+            CancellationToken cancellationToken = default)
         {
-            return _account.AccountId == accountId
-                ? _account
-                : null;
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<BankAccount?>(
+                _account.AccountId == accountId ? _account : null);
         }
 
-        public decimal GetTotalBalanceByAccountType(
-            string accountType)
+        public Task<decimal> GetTotalBalanceByAccountTypeAsync(
+            string accountType,
+            CancellationToken cancellationToken = default)
         {
-            return _account.AccountType == accountType
-                ? _account.Balance
-                : 0.00m;
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(
+                _account.AccountType == accountType
+                    ? _account.Balance : 0.00m);
         }
     }
 }
@@ -485,7 +492,7 @@ public sealed class AccountEndpointMonetaryTests
                 .InMemoryAccountRepository();
 
         var seededAccount =
-            repository.GetAccountById(1001L)
+            repository.GetAccountByIdAsync(1001L).GetAwaiter().GetResult()
             ?? throw new InvalidOperationException(
                 "Expected seeded account was not found.");
 
@@ -618,29 +625,37 @@ public sealed class AccountEndpointMonetaryTests
             _account = account;
         }
 
-        public IReadOnlyList<BankAccount> GetAllAccounts()
+        public Task<IReadOnlyList<BankAccount>> GetAllAccountsAsync(
+            CancellationToken cancellationToken = default)
         {
-            return new[] { _account };
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<IReadOnlyList<BankAccount>>(
+                new[] { _account });
         }
 
-        public BankAccount? GetAccountById(long accountId)
+        public Task<BankAccount?> GetAccountByIdAsync(
+            long accountId,
+            CancellationToken cancellationToken = default)
         {
-            return _account.AccountId == accountId
-                ? _account
-                : null;
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<BankAccount?>(
+                _account.AccountId == accountId ? _account : null);
         }
 
-        public decimal GetTotalBalanceByAccountType(
-            string accountType)
+        public Task<decimal> GetTotalBalanceByAccountTypeAsync(
+            string accountType,
+            CancellationToken cancellationToken = default)
         {
-            var balances = GetAllAccounts()
+            cancellationToken.ThrowIfCancellationRequested();
+            var balances = new[] { _account }
                 .Where(account =>
                     account.AccountType == accountType)
                 .Select(account => account.CurrentBalance);
 
-            return ABS.Domain.Services.MonetaryAggregation
-                .Sum(balances, _account.Currency)
-                .ToDecimal();
+            return Task.FromResult(
+                ABS.Domain.Services.MonetaryAggregation
+                    .Sum(balances, _account.Currency)
+                    .ToDecimal());
         }
     }
 }
