@@ -81,9 +81,9 @@ if (!args.Contains(confirmationFlag, StringComparer.Ordinal))
 
 string? environment = GetOption(args, environmentOption);
 
-if (environment is not ("Development" or "Demo"))
+if (environment is not ("Development" or "Demo" or "AcceptanceTest"))
 {
-    return Reject("Only Development or Demo is permitted.");
+    return Reject("Only Development, Demo, or AcceptanceTest is permitted.");
 }
 
 string? connectionVariable = GetOption(args, connectionOption);
@@ -94,6 +94,13 @@ if (string.IsNullOrWhiteSpace(connectionVariable) ||
         StringComparison.Ordinal))
 {
     return Reject("An ABS_DEMO_ connection variable is required.");
+}
+
+if (environment == "AcceptanceTest" &&
+    connectionVariable != "ABS_DEMO_ACCEPTANCE_CONNECTION")
+{
+    return Reject(
+        "AcceptanceTest requires ABS_DEMO_ACCEPTANCE_CONNECTION.");
 }
 
 string? connectionString =
@@ -129,9 +136,14 @@ catch (ArgumentException)
     return Reject("Invalid PostgreSQL connection configuration.");
 }
 
-string expectedDatabase = environment == "Development"
-    ? "abs_dev"
-    : "abs_demo";
+string expectedDatabase = environment switch
+{
+    "Development" => "abs_dev",
+    "Demo" => "abs_demo",
+    "AcceptanceTest" => "abs_persistence_test",
+    _ => throw new InvalidOperationException(
+        "Unsupported environment.")
+};
 
 if (!string.Equals(
         settings.Database,
@@ -141,23 +153,27 @@ if (!string.Equals(
     return Reject("Unexpected database name.");
 }
 
+string expectedRole = environment == "AcceptanceTest"
+    ? "abs_persistence_test"
+    : "abs_demo_seed";
+
 if (string.IsNullOrWhiteSpace(settings.Host) ||
     !string.Equals(
         settings.Username,
-        "abs_demo_seed",
+        expectedRole,
         StringComparison.Ordinal))
 {
-    return Reject("The dedicated abs_demo_seed role is required.");
+    return Reject($"The dedicated {expectedRole} role is required.");
 }
 
-if (environment == "Development" &&
+if ((environment is "Development" or "AcceptanceTest") &&
     (!string.Equals(
         settings.Host,
         "127.0.0.1",
         StringComparison.Ordinal) ||
      settings.Port != 5433))
 {
-    return Reject("Unexpected development database host or port.");
+    return Reject("Unexpected development or acceptance database host or port.");
 }
 
 Console.WriteLine("[PASS] Explicit confirmation supplied.");
@@ -168,9 +184,7 @@ Console.WriteLine(commitRequested
     ? "[MODE] Permanent insertion requested; commit safeguards required."
     : "[SAFE] Rollback-only execution mode.");
 
-const string expectedRole = "abs_demo_seed";
-
-int expectedPort = environment == "Development"
+int expectedPort = environment is "Development" or "AcceptanceTest"
     ? 5433
     : settings.Port;
 

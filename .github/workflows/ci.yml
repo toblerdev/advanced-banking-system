@@ -35,5 +35,5 @@ jobs:
               run: dotnet build ABS.slnx --configuration Release --no-restore
 
             - name: Run automated tests
-              run: dotnet test ABS.slnx --configuration Release --no-build --no-restore
+              run: dotnet test ABS.slnx --configuration Release --no-build --no-restore --filter "Category!=CommittedDatabase"
 
