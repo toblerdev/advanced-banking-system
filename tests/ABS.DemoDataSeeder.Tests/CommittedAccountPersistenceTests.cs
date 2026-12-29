@@ -98,13 +98,47 @@ public sealed class CommittedAccountPersistenceTests
         using var provider = services.BuildServiceProvider(
             validateScopes: true);
 
-        using var scope = provider.CreateScope();
+        long[] firstScopeAccountIds;
+        BankingDbContext firstContext;
 
-        var scopedRepository = scope.ServiceProvider
+        using (var firstScope = provider.CreateScope())
+        {
+            firstContext = firstScope.ServiceProvider
+                .GetRequiredService<BankingDbContext>();
+
+            var firstRepository = firstScope.ServiceProvider
+                .GetRequiredService<EfCoreAccountRepository>();
+
+            var firstAccounts =
+                await firstRepository.GetAllAccountsAsync();
+
+            Assert.Equal(13, firstAccounts.Count);
+
+            firstScopeAccountIds = firstAccounts
+                .Select(x => x.AccountId)
+                .OrderBy(x => x)
+                .ToArray();
+        }
+
+        using var secondScope = provider.CreateScope();
+
+        var secondContext = secondScope.ServiceProvider
+            .GetRequiredService<BankingDbContext>();
+
+        Assert.NotSame(firstContext, secondContext);
+
+        var secondRepository = secondScope.ServiceProvider
             .GetRequiredService<EfCoreAccountRepository>();
 
         var persistedAccounts =
-            await scopedRepository.GetAllAccountsAsync();
+            await secondRepository.GetAllAccountsAsync();
+
+        Assert.Equal(
+            firstScopeAccountIds,
+            persistedAccounts
+                .Select(x => x.AccountId)
+                .OrderBy(x => x)
+                .ToArray());
 
         Assert.Equal(13, persistedAccounts.Count);
 
