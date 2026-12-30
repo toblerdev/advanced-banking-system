@@ -1,8 +1,14 @@
+using Microsoft.AspNetCore.Authentication;
+using ABS.Api.Security;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using ABS.Application.Services;
 using Microsoft.AspNetCore.Http.HttpResults;
 using ABS.Api.DTOS;
 using ABS.Application.Interfaces;
 using ABS.Infrastructure.Repositories;
+using ABS.Infrastructure;
+using System.Security.Claims;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
 
@@ -15,6 +21,31 @@ builder.Services.AddScoped<IAccountRepository, InMemoryAccountRepository>();
 builder.Services.AddScoped<AccountsService>();
 builder.Services.AddHealthChecks();
 
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+        PreviewJwtConfiguration.Configure(options, builder.Configuration));
+
+builder.Services.AddAuthorization(PreviewAuthorization.Configure);
+
+builder.Services.AddPreviewCustomerScope(builder.Configuration);
+builder.Services.AddSingleton(new PreviewCreationGate(builder.Configuration));
+
+// Customer inquiry persistence is enabled only when PostgreSQL
+// is explicitly configured. No in-memory fallback is permitted.
+string? bankingConnectionString =
+    builder.Configuration.GetConnectionString("Banking");
+
+if (!string.IsNullOrWhiteSpace(bankingConnectionString))
+{
+    builder.Services.AddBankingPersistence(bankingConnectionString);
+    builder.Services.AddScoped<
+        ICustomerInquiryRepository,
+        EfCoreCustomerInquiryRepository>();
+    builder.Services.AddScoped<CustomerInquiryService>();
+}
+
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
@@ -24,6 +55,9 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.MapGet("/health",
     async (HealthCheckService healthCheckService, HttpContext httpContext) =>
@@ -43,85 +77,93 @@ app.MapGet("/health",
         );
     }
 )
+.AllowAnonymous()
 .WithName("GetHealth")
 .WithTags("Health")
 .WithSummary("Retrieve the current system health status")
 .Produces<string>(StatusCodes.Status200OK, "text/plain")
 .Produces<string>(StatusCodes.Status503ServiceUnavailable, "text/plain");
 
-app.MapGet("/api/accounts", async (AccountsService service, HttpContext httpContext) =>
-{
-    var accounts = await service.GetAllAccountsAsync(
-        httpContext.RequestAborted);
-
-    var response = accounts
-        .Select(account => new AccountResponseDTO(
-            account.AccountId,
-            account.AccountType,
-            account.Balance))
-        .ToList();
-
-    return TypedResults.Ok(response);
-})
-.WithName("GetAllAccounts")
-.WithTags("Accounts")
-.WithSummary("Retrieve all bank accounts");
-
-app.MapGet(
-    "/api/accounts/{id:long}",
-    async Task<Results<Ok<AccountResponseDTO>, NotFound<string>>>
-    (long id, AccountsService service, HttpContext httpContext) =>
+// ABS-171: Restricted, synthetic-only customer inquiry.
+// JWT authentication and the inquiry permission are mandatory.
+// Customer scope and dataset authorization are enforced downstream.
+app.MapGet("/api/customers/{id:long}",
+    async (
+        long id,
+        ClaimsPrincipal user,
+        HttpContext httpContext,
+        IServiceProvider services,
+        CancellationToken cancellationToken) =>
     {
-        var account = await service.GetAccountByIdAsync(
-            id,
-            httpContext.RequestAborted);
-
-        if (account is null)
+        if (id <= 0)
         {
-            return TypedResults.NotFound(
-                $"Account with ID {id} not found.");
+            return Results.BadRequest();
         }
 
-        var response = new AccountResponseDTO(
-            account.AccountId,
-            account.AccountType,
-            account.Balance);
+        string? subject = user.FindFirst("sub")?.Value
+            ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
-        return TypedResults.Ok(response);
+        var authentication = await httpContext.AuthenticateAsync(
+            JwtBearerDefaults.AuthenticationScheme);
+
+        string? issuer = authentication.Succeeded
+            ? authentication.Principal?.FindFirst("iss")?.Value
+            : null;
+
+        if (string.IsNullOrWhiteSpace(issuer) ||
+            string.IsNullOrWhiteSpace(subject))
+        {
+            return Results.Forbid();
+        }
+
+        string operatorIdentity = $"{issuer}|{subject}";
+
+        var inquiryService =
+            services.GetService<CustomerInquiryService>();
+
+        if (inquiryService is null)
+        {
+            return Results.StatusCode(
+                StatusCodes.Status503ServiceUnavailable);
+        }
+
+        var customer = await inquiryService.GetByIdAsync(
+            operatorIdentity,
+            id,
+            cancellationToken);
+
+        return customer is null
+            ? Results.NotFound()
+            : Results.Ok(customer);
     })
+    .RequireAuthorization(PreviewAuthorization.InquiryPolicy)
+    .WithName("GetPreviewCustomerById")
+    .WithTags("Customers")
+    .Produces(StatusCodes.Status200OK)
+    .Produces(StatusCodes.Status400BadRequest)
+    .Produces(StatusCodes.Status401Unauthorized)
+    .Produces(StatusCodes.Status403Forbidden)
+    .Produces(StatusCodes.Status404NotFound)
+    .Produces(StatusCodes.Status503ServiceUnavailable);
+
+// ABS-171: Account inquiries are disabled until controlled
+// demo authorization and account-scope enforcement are available.
+// These endpoints must not access repositories or expose account data.
+
+app.MapGet("/api/accounts",
+    () => Results.StatusCode(StatusCodes.Status403Forbidden))
+.WithName("GetAllAccounts")
+.WithTags("Accounts");
+
+app.MapGet("/api/accounts/{id:long}",
+    (long id) => Results.StatusCode(StatusCodes.Status403Forbidden))
 .WithName("GetAccountById")
-.WithTags("Accounts")
-.WithSummary("Retrieve a bank account by its ID");
+.WithTags("Accounts");
 
 app.MapGet("/api/accounts/total-balance",
-    async Task<Results<Ok<AccountTotalBalanceDTO>, BadRequest<string>>>
-    (string accountType, AccountsService accountsService, HttpContext httpContext) =>
-    {
-        try
-        {
-            var totalBalance = await accountsService
-                .GetTotalBalanceByAccountTypeAsync(
-                    accountType,
-                    httpContext.RequestAborted);
-
-            var response = new AccountTotalBalanceDTO
-            (
-                accountType,
-                totalBalance
-            );
-
-            return TypedResults.Ok(response);
-
-        }
-        catch (ArgumentException ex)
-        {
-                return TypedResults.BadRequest(ex.Message);
-        }
-    }
-)
+    () => Results.StatusCode(StatusCodes.Status403Forbidden))
 .WithName("GetTotalBalanceByAccountType")
-.WithTags("Accounts")
-.WithSummary("Retrieve total balance by account type");
+.WithTags("Accounts");
 
 app.Run();
 
