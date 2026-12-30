@@ -71,6 +71,17 @@ public sealed class BankingDbContext : DbContext
     {
         base.OnModelCreating(modelBuilder);
 
+        // ABS-171: Isolated synthetic-preview customer numbering.
+        // This sequence is independent of the internal customer identity.
+        modelBuilder.HasSequence<long>(
+                "preview_customer_number_seq",
+                "configuration")
+            .StartsAt(1)
+            .IncrementsBy(1)
+            .HasMin(1)
+            .HasMax(99999999)
+            .IsCyclic(false);
+
         // Apply explicit persistence mappings from this assembly.
         // Individual entity configurations will be introduced
         // incrementally as part of ABS-172.

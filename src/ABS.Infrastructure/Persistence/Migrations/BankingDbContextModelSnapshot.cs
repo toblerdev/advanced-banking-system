@@ -22,6 +22,10 @@ namespace ABS.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.HasSequence("preview_customer_number_seq", "configuration")
+                .HasMin(1L)
+                .HasMax(99999999L);
+
             modelBuilder.Entity("ABS.Infrastructure.Persistence.Models.Account.AccountProductRecord", b =>
                 {
                     b.Property<long>("AccountProductId")
