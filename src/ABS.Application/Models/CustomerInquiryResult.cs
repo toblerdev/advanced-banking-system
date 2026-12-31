@@ -1,3 +1,5 @@
+using ABS.Domain.Entities;
+
 namespace ABS.Application.Models;
 
 /// <summary>
@@ -8,4 +10,18 @@ public sealed record CustomerInquiryResult(
     long CustomerId,
     string CustomerNumber,
     string DisplayName,
-    long CustomerStatusId);
+    long CustomerStatusId)
+{
+    public static CustomerInquiryResult FromDomain(Customer customer)
+    {
+        ArgumentNullException.ThrowIfNull(customer);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(customer.CustomerId);
+
+        var individual = customer.IndividualCustomer;
+        return new CustomerInquiryResult(
+            customer.CustomerId,
+            customer.CustomerNumber,
+            $"{individual.FirstName} {individual.LastName}",
+            customer.CustomerStatusId);
+    }
+}
