@@ -44,6 +44,25 @@ server configuration.
 For installation, configuration, and security verification,
 see the [PostgreSQL Development Setup Guide](docs/development/postgresql-setup.md).
 
+## Intelligent Branch Workstation
+
+The React and TypeScript frontend lives in `src/ABS.Web`. It builds
+separately from `ABS.slnx`. Use Node.js 24 and npm to match CI.
+From the repository root, run
+
+```bash
+cd src/ABS.Web
+npm ci --ignore-scripts
+npm run dev
+```
+
+Open the local URL printed by Vite. The setup page runs without the
+API, credentials or PostgreSQL. Stop the server with Ctrl+C.
+
+Run `npm run build` in the same directory to type-check the project
+and generate `dist/`. Use `npm run preview` to inspect that build locally.
+The workstation setup page has no customer data connection yet.
+
 ## Build and Test
 
 ```bash
