@@ -37,3 +37,22 @@ for Int64 values outside JavaScript's safe integer range. Keep
 The format uses a period as the decimal separator and no grouping separators. Never use a display number as an
 internal lookup key. Birth dates, middle names, ownership links, audit
 metadata and product rules are excluded.
+
+## ABS-105 customer search
+
+- GET `/api/preview/customers?q=Parker` searches explicitly published synthetic fixtures.
+- GET `/api/customers?q=DEMO0001` requires the same JWT permission and
+  issuer/subject grants as customer detail. Public visibility adds no operator grant.
+
+Supply exactly one `q` parameter of up to 64 decoded characters. Use a
+positive Int64 ID, an exact DEMO number with four digits or part of a
+synthetic display name (at least two ASCII letters, spaces allowed).
+Text matching ignores case. Never enter real data or record search URLs in logs.
+
+A successful response is a JSON array of up to ten CustomerInquiryResult
+objects. No match or no visible match returns 200 with `[]`. Invalid input
+returns 400. The existing throttling and write restrictions still apply.
+For the ten-fixture preview, name and number searches inspect at most
+the first ten assigned IDs in ascending order or the ten canonical
+public candidates in seed order. Remove stale grants before publishing.
+Direct ID queries check the requested ID against the full scope.

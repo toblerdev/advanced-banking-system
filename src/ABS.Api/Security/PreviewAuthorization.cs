@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 
@@ -31,6 +33,20 @@ public static class PreviewAuthorization
             new AuthorizationPolicyBuilder()
                 .RequireAuthenticatedUser()
                 .Build();
+    }
+
+    public static async Task<string?> OperatorIdentityAsync(HttpContext context)
+    {
+        var authentication = await context.AuthenticateAsync(JwtBearerDefaults.AuthenticationScheme);
+        if (!authentication.Succeeded)
+            return null;
+
+        var user = authentication.Principal;
+        var subject = user.FindFirst("sub")?.Value ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var issuer = user.FindFirst("iss")?.Value;
+        return string.IsNullOrWhiteSpace(issuer) || string.IsNullOrWhiteSpace(subject)
+            ? null
+            : $"{issuer}|{subject}";
     }
 
     private static bool HasPermission(

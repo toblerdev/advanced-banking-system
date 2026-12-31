@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Authentication;
 using ABS.Api.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -8,7 +7,6 @@ using ABS.Api.DTOS;
 using ABS.Application.Interfaces;
 using ABS.Infrastructure.Repositories;
 using ABS.Infrastructure;
-using System.Security.Claims;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
 
@@ -72,6 +70,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapPublishedCustomer();
+app.MapCustomerSearch();
 
 app.MapGet("/health",
     async (HealthCheckService healthCheckService, HttpContext httpContext) =>
@@ -104,7 +103,6 @@ app.MapGet("/health",
 app.MapGet("/api/customers/{id:long}",
     async (
         long id,
-        ClaimsPrincipal user,
         HttpContext httpContext,
         IServiceProvider services,
         CancellationToken cancellationToken) =>
@@ -114,23 +112,11 @@ app.MapGet("/api/customers/{id:long}",
             return Results.BadRequest();
         }
 
-        string? subject = user.FindFirst("sub")?.Value
-            ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-
-        var authentication = await httpContext.AuthenticateAsync(
-            JwtBearerDefaults.AuthenticationScheme);
-
-        string? issuer = authentication.Succeeded
-            ? authentication.Principal?.FindFirst("iss")?.Value
-            : null;
-
-        if (string.IsNullOrWhiteSpace(issuer) ||
-            string.IsNullOrWhiteSpace(subject))
+        var operatorIdentity = await PreviewAuthorization.OperatorIdentityAsync(httpContext);
+        if (operatorIdentity is null)
         {
             return Results.Forbid();
         }
-
-        string operatorIdentity = $"{issuer}|{subject}";
 
         var inquiryService =
             services.GetService<CustomerInquiryService>();

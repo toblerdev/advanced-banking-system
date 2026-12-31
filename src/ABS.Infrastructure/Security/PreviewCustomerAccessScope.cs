@@ -21,6 +21,11 @@ public sealed class PreviewCustomerAccessScope : ICustomerAccessScope
             StringComparer.Ordinal);
     }
 
+    public IEnumerable<long> GetSearchCandidates(string operatorSubject) =>
+        _allowedCustomers.TryGetValue(operatorSubject, out var ids)
+            ? ids.Order()
+            : Enumerable.Empty<long>();
+
     public Task<bool> CanReadCustomerAsync(
         string operatorSubject,
         long customerId,

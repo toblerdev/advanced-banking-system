@@ -49,7 +49,8 @@ public static class PreviewLimits
                 }
 
                 if (context.Request.Path.StartsWithSegments("/api/preview") &&
-                    context.Request.QueryString.HasValue)
+                    context.Request.QueryString.HasValue &&
+                    context.GetEndpoint()?.Metadata.GetMetadata<CustomerSearchEndpoint.SearchRoute>() is null)
                 {
                     context.Response.StatusCode = StatusCodes.Status400BadRequest;
                     return;

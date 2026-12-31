@@ -7,6 +7,9 @@ namespace ABS.Application.Interfaces;
 /// </summary>
 public interface ICustomerAccessScope
 {
+    // Scopes supporting only individual lookups grant no search candidates.
+    IEnumerable<long> GetSearchCandidates(string operatorSubject) => [];
+
     Task<bool> CanReadCustomerAsync(
         string operatorSubject,
         long customerId,

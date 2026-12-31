@@ -13,8 +13,7 @@ Under `Preview:PublishedCustomers`, set a canonical customer number to
 its verified positive database ID. For example, set
 `Preview__PublishedCustomers__DEMO0001=42` only if DEMO0001 has ID 42.
 GET /api/preview/customers/DEMO0001 returns one minimized customer.
-The number, ID, names and birth date must match the seed. No list or
-free-text search is exposed. Unpublished or mismatched records return
+The number, ID, names and birth date must match the seed. Search is limited to published fixtures. Unpublished or mismatched records return
 404. Missing persistence for a published number returns 503.
 
 The separate GET /api/customers/{id} route requires a signed bearer
@@ -46,7 +45,7 @@ PostgreSQL to stop both paths. Keep tokens out of URLs and logs.
 ## Limits and operations
 
 Kestrel limits request lines to 2 KiB, headers to 16 KiB and bodies to
-zero. Public preview queries are rejected. The API applies fixed
+zero. Only the public search route accepts a query under /api/preview. The API applies fixed
 one-minute windows of 300 requests per process and 30 per direct peer
 with no queue. Excess requests return 429. Throttled peer attempts
 consume the outer process budget. Counters reset on restart. Health
