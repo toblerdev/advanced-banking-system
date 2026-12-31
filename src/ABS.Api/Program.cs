@@ -14,12 +14,23 @@ using Microsoft.AspNetCore.Http;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Do not log raw request targets or bearer validation exceptions in the preview.
+builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
+builder.Logging.AddFilter("Microsoft.AspNetCore.Authentication.JwtBearer", LogLevel.None);
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestLineSize = 2048;
+    options.Limits.MaxRequestHeadersTotalSize = 16384;
+    options.Limits.MaxRequestBodySize = 0;
+});
+
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 builder.Services.AddScoped<IAccountRepository, InMemoryAccountRepository>();
 builder.Services.AddScoped<AccountsService>();
 builder.Services.AddHealthChecks();
+builder.Services.AddPreviewLimits();
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -56,8 +67,11 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+app.UsePreviewLimits();
 app.UseAuthentication();
 app.UseAuthorization();
+
+app.MapPublishedCustomer();
 
 app.MapGet("/health",
     async (HealthCheckService healthCheckService, HttpContext httpContext) =>

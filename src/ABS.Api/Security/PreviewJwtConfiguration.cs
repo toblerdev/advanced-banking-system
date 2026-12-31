@@ -9,6 +9,7 @@ public static class PreviewJwtConfiguration
         JwtBearerOptions options,
         IConfiguration configuration)
     {
+        options.IncludeErrorDetails = false;
         string? authority = configuration["Authentication:Authority"];
         string? audience = configuration["Authentication:Audience"];
 
@@ -32,7 +33,7 @@ public static class PreviewJwtConfiguration
             return;
         }
 
-        options.SaveToken = true;
+        options.SaveToken = false;
         options.Authority = authority;
         options.Audience = audience;
         options.RequireHttpsMetadata = true;

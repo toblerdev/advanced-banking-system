@@ -9,41 +9,32 @@ public static class PreviewCustomerScopeRegistration
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddSingleton<ICustomerAccessScope>(_ =>
+        // Rebuild on each request so a revoked grant cannot survive a configuration reload.
+        services.AddScoped<ICustomerAccessScope>(_ =>
         {
-            var assignments = new Dictionary<
-                string, IReadOnlyCollection<long>>(
+            var assignments = new Dictionary<string, IReadOnlyCollection<long>>(
                 StringComparer.Ordinal);
-
-            IConfigurationSection section =
-                configuration.GetSection("Preview:CustomerAccess");
-
-            foreach (IConfigurationSection operatorSection
-                     in section.GetChildren())
+            foreach (var grant in configuration.GetSection("Preview:CustomerAccess").GetChildren())
             {
-                string subject = operatorSection.Key;
-
-                if (string.IsNullOrWhiteSpace(subject))
+                // HTTPS issuers contain ':' and must be values, not configuration keys.
+                var issuer = grant["Issuer"];
+                var subject = grant["Subject"];
+                if (!Uri.TryCreate(issuer, UriKind.Absolute, out var uri) ||
+                    uri.Scheme != Uri.UriSchemeHttps || issuer.Contains('|') ||
+                    string.IsNullOrWhiteSpace(subject) || subject.Contains('|'))
                 {
                     continue;
                 }
 
-                string[] values = operatorSection
-                    .GetChildren()
-                    .Select(child => child.Value ?? "")
+                var ids = grant.GetSection("CustomerIds").GetChildren()
+                    .Select(item => long.TryParse(item.Value, out var id) ? id : 0)
                     .ToArray();
-
-                if (values.Length == 0 ||
-                    values.Any(value =>
-                        !long.TryParse(value, out long id) ||
-                        id <= 0))
+                var key = $"{issuer}|{subject}";
+                if (ids.Length == 0 || ids.Any(id => id <= 0) ||
+                    !assignments.TryAdd(key, ids))
                 {
-                    continue;
+                    assignments[key] = Array.Empty<long>();
                 }
-
-                assignments[subject] = values
-                    .Select(long.Parse)
-                    .ToArray();
             }
 
             return new PreviewCustomerAccessScope(assignments);
