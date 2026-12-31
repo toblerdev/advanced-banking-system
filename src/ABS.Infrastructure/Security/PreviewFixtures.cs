@@ -31,4 +31,33 @@ public static class PreviewFixtures
         new("DEMO0009", "Mia", "Foster", new(1998, 3, 19)),
         new("DEMO0010", "Lucas", "Turner", new(1983, 12, 2))
     ];
+
+    public const string CheckingProductCode = "DEMO_CHECKING";
+    public const string SavingsProductCode = "DEMO_SAVINGS";
+
+    public const string PrimaryOwnerRoleCode = "PRIMARY_OWNER";
+    public const string JointOwnerRoleCode = "JOINT_OWNER";
+
+    public sealed record Account(
+        string AccountNumber,
+        string ProductCode,
+        string PrimaryOwnerCustomerNumber,
+        string? JointOwnerCustomerNumber = null);
+
+    public static readonly IReadOnlyList<Account> Accounts =
+    [
+        new("9000000001", CheckingProductCode, "DEMO0001", "DEMO0002"),
+        new("9000000002", CheckingProductCode, "DEMO0002"),
+        new("9000000003", CheckingProductCode, "DEMO0003"),
+        new("9000000004", CheckingProductCode, "DEMO0004"),
+        new("9000000005", CheckingProductCode, "DEMO0005", "DEMO0006"),
+        new("9000000006", CheckingProductCode, "DEMO0006"),
+        new("9000000007", CheckingProductCode, "DEMO0007"),
+        new("9000000008", CheckingProductCode, "DEMO0008"),
+        new("9000000009", SavingsProductCode, "DEMO0001"),
+        new("9000000010", SavingsProductCode, "DEMO0003"),
+        new("9000000011", SavingsProductCode, "DEMO0005"),
+        new("9000000012", SavingsProductCode, "DEMO0009"),
+        new("9000000013", SavingsProductCode, "DEMO0010")
+    ];
 }

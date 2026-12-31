@@ -13,13 +13,19 @@ public static class PublishedCustomerEndpoint
             .Produces<CustomerInquiryResult>()
             .Produces(404)
             .Produces(503);
+
+        app.MapGet("/api/preview/customers/{number}/accounts", GetPublishedCustomer)
+            .WithMetadata(new LinkedAccountsEndpoint())
+            .AllowAnonymous()
+            .Produces<LinkedAccountResult[]>()
+            .Produces(404).Produces(503);
     }
 
     internal static bool TryGetPublishedId(IConfiguration configuration, string number, out long id) =>
         long.TryParse(configuration[$"Preview:PublishedCustomers:{number}"], out id) && id > 0;
 
     private static async Task<IResult> GetPublishedCustomer(
-        string number, IConfiguration configuration, IServiceProvider services,
+        string number, HttpContext context, IConfiguration configuration, IServiceProvider services,
         CancellationToken cancellationToken)
     {
         var fixture = PreviewFixtures.Customers.SingleOrDefault(c => c.CustomerNumber == number);
@@ -36,7 +42,7 @@ public static class PublishedCustomerEndpoint
         }
 
         var result = await ReadFixtureAsync(repository, fixture, id, cancellationToken);
-        return result is null ? Results.NotFound() : Results.Ok(result);
+        return await LinkedAccountsEndpoint.RespondAsync(context, result, publicAccess: true);
     }
 
     internal static async Task<CustomerInquiryResult?> ReadFixtureAsync(

@@ -87,6 +87,31 @@ public sealed class EfCoreAccountRepositoryDatabaseTests
 
             var repository = new EfCoreAccountRepository(db);
 
+            // Includes fixed-width PostgreSQL product codes and both joint-owner rows.
+            var customers = await db.Customers.AsNoTracking().ToListAsync();
+            Assert.Equal(10, customers.Count);
+            foreach (var customer in customers)
+            {
+                var linked = await repository.GetLinkedAccountsAsync(
+                    customer.CustomerId, customer.CustomerNumber, default);
+                var expected = SyntheticDataset.Accounts.Where(account =>
+                    account.PrimaryOwnerCustomerNumber == customer.CustomerNumber ||
+                    account.JointOwnerCustomerNumber == customer.CustomerNumber).ToArray();
+                Assert.Equal(expected.Length, linked.Count);
+                foreach (var account in expected)
+                {
+                    var link = Assert.Single(linked, item =>
+                        item.Account.AccountNumber == account.AccountNumber);
+                    bool primary = account.PrimaryOwnerCustomerNumber == customer.CustomerNumber;
+                    Assert.Equal(primary, link.IsPrimaryOwner);
+                    Assert.Equal(!primary, link.IsJointOwner);
+                    Assert.Equal(primary ? SyntheticDataset.PrimaryOwnerRoleCode :
+                        SyntheticDataset.JointOwnerRoleCode, link.RoleCode);
+                    Assert.Equal(account.ProductCode, link.Account.ProductCode);
+                    Assert.Equal("0.00", link.Account.CurrentBalance);
+                }
+            }
+
             var accounts = await repository.GetAllAccountsAsync();
 
             Assert.Equal(13, accounts.Count);
