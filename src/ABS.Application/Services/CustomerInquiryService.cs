@@ -71,11 +71,6 @@ public sealed class CustomerInquiryService
                 "Customer repository returned a mismatched identity.");
         }
 
-        return new CustomerInquiryResult(
-            customer.CustomerId,
-            customer.CustomerNumber,
-            $"{customer.IndividualCustomer.FirstName} " +
-            $"{customer.IndividualCustomer.LastName}",
-            customer.CustomerStatusId);
+        return CustomerInquiryResult.FromDomain(customer);
     }
 }
