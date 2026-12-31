@@ -1,3 +1,4 @@
+using ABS.Application.Models;
 using ABS.Api.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -48,6 +49,8 @@ string? bankingConnectionString =
 if (!string.IsNullOrWhiteSpace(bankingConnectionString))
 {
     builder.Services.AddBankingPersistence(bankingConnectionString);
+    builder.Services.AddScoped<ILinkedAccountRepository>(services =>
+        services.GetRequiredService<EfCoreAccountRepository>());
     builder.Services.AddScoped<
         ICustomerInquiryRepository,
         EfCoreCustomerInquiryRepository>();
@@ -100,51 +103,38 @@ app.MapGet("/health",
 // ABS-171: Restricted, synthetic-only customer inquiry.
 // JWT authentication and the inquiry permission are mandatory.
 // Customer scope and dataset authorization are enforced downstream.
-app.MapGet("/api/customers/{id:long}",
-    async (
-        long id,
-        HttpContext httpContext,
-        IServiceProvider services,
-        CancellationToken cancellationToken) =>
-    {
-        if (id <= 0)
-        {
-            return Results.BadRequest();
-        }
-
-        var operatorIdentity = await PreviewAuthorization.OperatorIdentityAsync(httpContext);
-        if (operatorIdentity is null)
-        {
-            return Results.Forbid();
-        }
-
-        var inquiryService =
-            services.GetService<CustomerInquiryService>();
-
-        if (inquiryService is null)
-        {
-            return Results.StatusCode(
-                StatusCodes.Status503ServiceUnavailable);
-        }
-
-        var customer = await inquiryService.GetByIdAsync(
-            operatorIdentity,
-            id,
-            cancellationToken);
-
-        return customer is null
-            ? Results.NotFound()
-            : Results.Ok(customer);
-    })
+app.MapGet("/api/customers/{id:long}", GetCustomer)
     .RequireAuthorization(PreviewAuthorization.InquiryPolicy)
     .WithName("GetPreviewCustomerById")
     .WithTags("Customers")
-    .Produces(StatusCodes.Status200OK)
-    .Produces(StatusCodes.Status400BadRequest)
-    .Produces(StatusCodes.Status401Unauthorized)
-    .Produces(StatusCodes.Status403Forbidden)
-    .Produces(StatusCodes.Status404NotFound)
-    .Produces(StatusCodes.Status503ServiceUnavailable);
+    .Produces<CustomerInquiryResult>()
+    .Produces(400).Produces(401).Produces(403).Produces(404).Produces(503);
+
+app.MapGet("/api/customers/{id:long}/accounts", GetCustomer)
+    .WithMetadata(new LinkedAccountsEndpoint())
+    .RequireAuthorization(PreviewAuthorization.InquiryPolicy, PreviewAuthorization.AccountInquiryPolicy)
+    .WithName("GetPreviewCustomerAccounts")
+    .WithTags("Customers")
+    .Produces<LinkedAccountResult[]>()
+    .Produces(400).Produces(401).Produces(403).Produces(404).Produces(503);
+
+static async Task<IResult> GetCustomer(
+    long id, HttpContext httpContext, IServiceProvider services, CancellationToken cancellationToken)
+{
+    if (id <= 0)
+        return Results.BadRequest();
+
+    var operatorIdentity = await PreviewAuthorization.OperatorIdentityAsync(httpContext);
+    if (operatorIdentity is null)
+        return Results.Forbid();
+
+    var inquiryService = services.GetService<CustomerInquiryService>();
+    if (inquiryService is null)
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+    var customer = await inquiryService.GetByIdAsync(operatorIdentity, id, cancellationToken);
+    return await LinkedAccountsEndpoint.RespondAsync(httpContext, customer, publicAccess: false);
+}
 
 // ABS-171: Account inquiries are disabled until controlled
 // demo authorization and account-scope enforcement are available.

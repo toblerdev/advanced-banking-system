@@ -132,6 +132,7 @@ public sealed partial class PreviewDemoAccessTests
 
     private sealed class Factory : PreviewJwtTestFactory
     {
+        public StubLinks? Links { get; init; }
         public StubRepository Repository { get; } = new();
         public IConfiguration Configuration => Services.GetRequiredService<IConfiguration>();
 
@@ -147,6 +148,8 @@ public sealed partial class PreviewDemoAccessTests
             {
                 services.AddSingleton<ICustomerInquiryRepository>(Repository);
                 services.AddScoped<CustomerInquiryService>();
+                if (Links is not null)
+                    services.AddSingleton<ILinkedAccountRepository>(Links);
             });
         }
     }

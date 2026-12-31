@@ -8,6 +8,8 @@ namespace ABS.Api.Security;
 public static class PreviewAuthorization
 {
     public const string InquiryPolicy = "PreviewCustomerInquiry";
+    public const string AccountInquiryPolicy = "PreviewLinkedAccounts";
+    public const string AccountInquiryPermission = "abs:account:read";
     public const string CreationPolicy = "PreviewCustomerCreation";
 
     public const string InquiryPermission = "abs:customer:read";
@@ -20,6 +22,13 @@ public static class PreviewAuthorization
             policy.RequireAuthenticatedUser();
             policy.RequireAssertion(context =>
                 HasPermission(context.User, InquiryPermission));
+        });
+
+        options.AddPolicy(AccountInquiryPolicy, policy =>
+        {
+            policy.RequireAuthenticatedUser();
+            policy.RequireAssertion(context =>
+                HasPermission(context.User, AccountInquiryPermission));
         });
 
         options.AddPolicy(CreationPolicy, policy =>

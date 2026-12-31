@@ -56,3 +56,26 @@ For the ten-fixture preview, name and number searches inspect at most
 the first ten assigned IDs in ascending order or the ten canonical
 public candidates in seed order. Remove stale grants before publishing.
 Direct ID queries check the requested ID against the full scope.
+
+## ABS-106 and ABS-107 detail and linked accounts
+
+| Detail | Linked accounts | Access |
+| --- | --- | --- |
+| GET `/api/customers/42` | GET `/api/customers/42/accounts` | JWT with `abs:customer:read` and an active customer grant. Accounts also require `abs:account:read`. |
+| GET `/api/preview/customers/DEMO0001` | GET `/api/preview/customers/DEMO0001/accounts` | Explicit publication of the matching synthetic customer. Each account requires separate publication. |
+
+For example, set `Preview__PublishedAccounts__9000000001=7` only after
+verifying that account number maps to database ID 7 in the isolated seed.
+Removing this entry withdraws the account from all public customer views.
+Publishing an account does not grant access to its other owners.
+
+Detail returns CustomerInquiryResult. Missing or inaccessible customers
+return 404 after permission checks. Nonpositive operator IDs return 400.
+Missing authentication returns 401 and insufficient permissions return 403.
+Unavailable persistence returns 503. A visible customer with no visible
+accounts returns 200 and `[]`. Each array element contains an `account`
+(AccountInquiryResult), `roleCode` (PRIMARY_OWNER or JOINT_OWNER),
+`isPrimaryOwner` and `isJointOwner` for the selected customer only.
+Only effective, balance-readable ownership links matching the fixture
+and product are eligible. No history, other party identities or writes
+are exposed. The standalone /api/accounts routes remain disabled.
