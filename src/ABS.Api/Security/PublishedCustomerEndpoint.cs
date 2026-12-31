@@ -15,14 +15,15 @@ public static class PublishedCustomerEndpoint
             .Produces(503);
     }
 
+    internal static bool TryGetPublishedId(IConfiguration configuration, string number, out long id) =>
+        long.TryParse(configuration[$"Preview:PublishedCustomers:{number}"], out id) && id > 0;
+
     private static async Task<IResult> GetPublishedCustomer(
         string number, IConfiguration configuration, IServiceProvider services,
         CancellationToken cancellationToken)
     {
         var fixture = PreviewFixtures.Customers.SingleOrDefault(c => c.CustomerNumber == number);
-        if (fixture is null ||
-            !long.TryParse(configuration[$"Preview:PublishedCustomers:{number}"], out var id) ||
-            id <= 0)
+        if (fixture is null || !TryGetPublishedId(configuration, number, out var id))
         {
             return Results.NotFound();
         }
@@ -34,17 +35,19 @@ public static class PublishedCustomerEndpoint
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
 
+        var result = await ReadFixtureAsync(repository, fixture, id, cancellationToken);
+        return result is null ? Results.NotFound() : Results.Ok(result);
+    }
+
+    internal static async Task<CustomerInquiryResult?> ReadFixtureAsync(
+        ICustomerInquiryRepository repository, PreviewFixtures.Customer fixture,
+        long id, CancellationToken cancellationToken)
+    {
         var customer = await repository.GetByIdAsync(id, cancellationToken);
-        if (customer is null || customer.CustomerId != id || customer.CustomerNumber != number)
-        {
-            return Results.NotFound();
-        }
-
-        if (!fixture.Matches(customer.IndividualCustomer))
-        {
-            return Results.NotFound();
-        }
-
-        return Results.Ok(CustomerInquiryResult.FromDomain(customer));
+        return customer is not null && customer.CustomerId == id &&
+            customer.CustomerNumber == fixture.CustomerNumber &&
+            fixture.Matches(customer.IndividualCustomer)
+                ? CustomerInquiryResult.FromDomain(customer)
+                : null;
     }
 }

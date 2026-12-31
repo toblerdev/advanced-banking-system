@@ -16,7 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace ABS.IntegrationTests;
 
-public sealed class PreviewDemoAccessTests
+public sealed partial class PreviewDemoAccessTests
 {
     private const string PublicPath = "/api/preview/customers/DEMO0001";
     private const string Publication = "Preview:PublishedCustomers:DEMO0001";
@@ -153,12 +153,15 @@ public sealed class PreviewDemoAccessTests
 
     private sealed class StubRepository : ICustomerInquiryRepository
     {
+        public bool ReturnOnlyKnownIds { get; set; }
         public int Calls { get; private set; }
         public string FirstName { get; set; } = "Olivia";
 
         public Task<Customer?> GetByIdAsync(long customerId, CancellationToken cancellationToken)
         {
             Calls++;
+            if (ReturnOnlyKnownIds && customerId != 42)
+                return Task.FromResult<Customer?>(null);
             var now = DateTimeOffset.UtcNow;
             return Task.FromResult<Customer?>(Customer.ReconstituteIndividual(
                 42, "DEMO0001", CustomerTypeConstants.IndividualId, CustomerStatusConstants.ActiveId,
