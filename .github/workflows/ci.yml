@@ -37,3 +37,19 @@ jobs:
             - name: Run automated tests
               run: dotnet test ABS.slnx --configuration Release --no-build --no-restore --filter "Category!=CommittedDatabase"
 
+
+    frontend-build:
+        name: Build workstation
+        runs-on: ubuntu-latest
+        defaults:
+            run:
+                working-directory: src/ABS.Web
+        steps:
+            - uses: actions/checkout@v5
+            - uses: actions/setup-node@v5
+              with:
+                  node-version: '24'
+                  cache: npm
+                  cache-dependency-path: src/ABS.Web/package-lock.json
+            - run: npm ci --ignore-scripts
+            - run: npm run build
