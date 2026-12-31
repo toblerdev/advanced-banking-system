@@ -56,12 +56,20 @@ npm ci --ignore-scripts
 npm run dev
 ```
 
-Open the local URL printed by Vite. The setup page runs without the
-API, credentials or PostgreSQL. Stop the server with Ctrl+C.
+Open the local URL printed by Vite. In another terminal, from the repository
+root, run `dotnet run --project src/ABS.Api --launch-profile http`.
+Vite forwards public preview requests to the local API on port 5205.
+Use only the [isolated synthetic preview](docs/development/preview-access.md).
+Search and detail require configured PostgreSQL and published demo records.
+Each visible account also needs [explicit publication](docs/development/preview-inquiry-contracts.md).
+Never put database credentials in the frontend. Stop both servers with Ctrl+C.
 
 Run `npm run build` in the same directory to type-check the project
 and generate `dist/`. Use `npm run preview` to inspect that build locally.
-The workstation setup page has no customer data connection yet.
+For a deployed build, route `/api/preview/` to ASP.NET Core on the same
+origin. The Vite development proxy is not part of the production build.
+Run `npm test` with Google Chrome installed to exercise the read-only UI
+against intercepted synthetic responses, without a database.
 
 ## Build and Test
 
