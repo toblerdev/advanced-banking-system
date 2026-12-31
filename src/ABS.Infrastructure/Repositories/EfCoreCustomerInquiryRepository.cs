@@ -1,3 +1,4 @@
+using ABS.Infrastructure.Security;
 using ABS.Application.Interfaces;
 using ABS.Domain.Constants;
 using ABS.Domain.Entities;
@@ -33,21 +34,15 @@ public sealed class EfCoreCustomerInquiryRepository
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        const string datasetCode = "ABS_DEMO_V1";
-
-        string[] approvedCustomerNumbers =
-        [
-            "DEMO0001", "DEMO0002", "DEMO0003", "DEMO0004",
-            "DEMO0005", "DEMO0006", "DEMO0007", "DEMO0008",
-            "DEMO0009", "DEMO0010"
-        ];
+        var approvedCustomerNumbers = PreviewFixtures.Customers
+            .Select(customer => customer.CustomerNumber).ToArray();
 
         bool datasetAuthorized = await _dbContext
             .SyntheticDataAuthorizations
             .AsNoTracking()
             .AnyAsync(
                 authorization =>
-                    authorization.DatasetCode == datasetCode &&
+                    authorization.DatasetCode == PreviewFixtures.DatasetCode &&
                     authorization.IsAuthorized &&
                     authorization.AuthorizedBy != "",
                 cancellationToken);
@@ -74,8 +69,13 @@ public sealed class EfCoreCustomerInquiryRepository
             return null;
         }
 
-        return CustomerMapper.ToDomain(
+        var customer = CustomerMapper.ToDomain(
             record,
             DateOnly.FromDateTime(DateTime.UtcNow));
+
+        // A reused business number alone is not evidence of synthetic identity.
+        return PreviewFixtures.Customers.Any(fixture =>
+            fixture.CustomerNumber == customer.CustomerNumber &&
+            fixture.Matches(customer.IndividualCustomer)) ? customer : null;
     }
 }
